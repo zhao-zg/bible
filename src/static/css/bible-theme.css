@@ -6,6 +6,11 @@
     --viewer-control-bg: rgba(0,0,0,0.5);
     --viewer-control-text: #fff;
     --viewer-control-bg-active: rgba(0,0,0,0.7);
+    /* 底部安全区空白上限：iOS 全面屏 PWA 安全区约 34px，直接垫在底边栏下方
+       空白过多；收紧到最多 10px（主流 App 底部 Tab 栏典型间距，避开 home 横条）。
+       无安全区设备（Android/横屏/桌面浏览器，safe-area=0）结果为 0，行为不变。
+       底边栏高度、正文 padding-bottom、朗读弹窗定位等底部预留处统一引用此变量。 */
+    --toolbar-safe-bottom: min(env(safe-area-inset-bottom, 0px), 10px);
 }
 
 /* ── 二、设置面板 ────────────────────────────────────── */
@@ -67,7 +72,7 @@ html.cx-scroll-locked,body.cx-scroll-locked{overflow:hidden;overscroll-behavior:
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 /* body 使用 1rem 而非固定 18px：em 字号的卷首/纲目/正文元素需随根字号缩放；
    html 根字号由 theme-toggle.js 字号滑块（globalFontSize）动态设置 */
-body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.65;color:var(--text);background:var(--bg-color,var(--surface,#fff));padding:calc(12px + env(safe-area-inset-top, 0px)) 12px env(safe-area-inset-bottom, 0px);font-size:1rem;-webkit-font-smoothing:antialiased;scrollbar-width:none;-ms-overflow-style:none}
+body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.65;color:var(--text);background:var(--bg-color,var(--surface,#fff));padding:calc(12px + env(safe-area-inset-top, 0px)) 12px var(--toolbar-safe-bottom, 0px);font-size:1rem;-webkit-font-smoothing:antialiased;scrollbar-width:none;-ms-overflow-style:none}
 /* 阅读页：取消 body 水平 padding，让 #app/滑动容器铺满视口宽度。
    否则宽视口（>768px，如横屏）时 body 有左右 12px padding，#app 被压缩且偏左，
    导致 swipe-slider 的 fixed 侧页（上一章/下一章预览）定位错位、边缘露出。
@@ -251,7 +256,7 @@ mark.cx-tts-sent.cx-tts-active{background-color:rgba(79,125,219,0.22)}
     .hl-ann-tool-label{font-size:14px}
     .hl-ann-note-expand{min-height:36px}
     .hl-color-dot{width:34px;height:34px}
-    body{padding:env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px)}
+    body{padding:env(safe-area-inset-top, 0px) 0 var(--toolbar-safe-bottom, 0px)}
     .container{padding:12px 16px;border-radius:0;border-left:none;border-right:none}
     .nav{gap:6px}
     .page-navigation{gap:0}
@@ -263,7 +268,7 @@ mark.cx-tts-sent.cx-tts-active{background-color:rgba(79,125,219,0.22)}
     .control-group{gap:4px}
 }
 @media(max-width:480px){
-    body{padding-bottom:env(safe-area-inset-bottom, 0px)}
+    body{padding-bottom:var(--toolbar-safe-bottom, 0px)}
     .bottom-control-bar{gap:5px;padding:4px 6px max(4px,env(safe-area-inset-bottom))}
     .control-btn,.bottom-control-bar .font-btn{min-width:36px;min-height:36px;padding:4px;font-size:14px}
     .play-pause-btn{font-size:14px}
@@ -439,16 +444,21 @@ mark.cx-tts-sent.cx-tts-active{background-color:rgba(79,125,219,0.22)}
 .scripture-popup-close{width:28px;height:28px;border:none;background:var(--surface-alt);border-radius:50%;cursor:pointer;font-size:0.78em;color:var(--text-muted);display:flex;align-items:center;justify-content:center;flex-shrink:0;-webkit-tap-highlight-color:transparent}
 .scripture-popup-close:active{background:var(--border)}
 .scripture-popup-body{overflow-y:auto;padding:12px 16px 20px;flex:1;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;font-size:1em}
-.scripture-popup-verse{display:flex;align-items:baseline;margin-bottom:10px;line-height:1.85}
+/* 串珠/经文引用弹窗的经文行：行距与正文及注解视图（fn-body/--note）统一为 1.9 */
+.scripture-popup-verse{display:flex;align-items:baseline;margin-bottom:10px;line-height:1.9}
 .scripture-popup-verse:last-child{margin-bottom:0}
 .scripture-popup-ref{flex-shrink:0;font-size:0.88em;color:var(--brand);font-weight:600;padding-right:0.4em}
 .scripture-popup-text{flex:1;font-size:1em;color:var(--text)}
 .scripture-popup-verse--missing .scripture-popup-text{color:var(--text-muted);font-style:italic}
-/* 注解指针行（「A 注N」）：标签一行、正文一行，避免左右分栏把正文挤进深缩进 */
+/* 注解指针行（「A 注N」）：标签一行、正文一行，避免左右分栏把正文挤进深缩进。
+   正文与注解视图 fn-body 同权重（1em、正常文字色、1.9 行距），
+   左侧标线只用来标记“这是注解块”，不再用灰、小字弱化（混合列表里靠标签「注N」+ 标线区分经文/注解） */
 .scripture-popup-verse--note{display:block;margin-top:12px;padding:4px 0 2px 10px;border-left:3px solid var(--border)}
+.scripture-popup-verse--note:first-child{margin-top:0}
 .scripture-popup-verse--note .scripture-popup-ref{display:block;padding-right:0;margin-bottom:2px}
-.scripture-popup-verse--note .scripture-popup-text{display:block;font-size:0.92em;color:var(--text-muted);line-height:1.8;text-align:justify}
-.scripture-popup-verse--note .fn-para{margin:0 0 0.4em}
+.scripture-popup-verse--note .scripture-popup-text{display:block;font-size:1em;color:var(--text);line-height:1.9;text-align:justify}
+.scripture-popup-verse--note .fn-para{margin:0 0 0.45em}
+.scripture-popup-verse--note .fn-para:last-child{margin-bottom:0}
 .scripture-popup-empty{color:var(--text-muted);text-align:center;padding:20px 0;font-size:0.9em}
 .scripture-popup-loading{color:var(--text-muted);text-align:center;padding:24px 0;font-size:0.9em;min-height:80px}
 .scripture-popup-fn-body{font-size:1em;color:var(--text);line-height:1.9;text-align:justify}
@@ -473,6 +483,9 @@ mark.cx-tts-sent.cx-tts-active{background-color:rgba(79,125,219,0.22)}
 .scripture-popup::before{content:'';display:block;width:36px;height:4px;border-radius:2px;background:var(--border);margin:8px auto 0;flex-shrink:0}
 }
 .xref-ref:hover,.xref-ref:active{color:var(--xr-ref-hover,#4A5E2E)}
+/* 弹窗内上标与正文一致：字重 600、字号 0.68rem（root 基准，与 .bible-verse 上标同值；
+   不用 .68em，避免平板正文 0.944rem 基准下上标跟着缩小而与正文上标不一致） */
+.scripture-popup .fn-ref,.scripture-popup .xref-ref{font-weight:600;font-size:.68rem}
 .verse-ref{color:var(--brand);text-decoration:underline;text-decoration-style:dotted;text-underline-offset:2px;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .verse-ref:hover{color:var(--brand-dark,#5C2E0D)}
 .scripture-ref--inline{cursor:pointer;color:var(--brand);text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px;font-size:inherit;margin-left:0;-webkit-tap-highlight-color:transparent}
@@ -774,14 +787,14 @@ mark.cx-tts-sent.cx-tts-active{background-color:rgba(79,125,219,0.22)}
    padding-top 精确控制，避免 body 默认 12px+safe 与章节栏叠加产生多余空白 ── */
 body.cx-bible-page {
     padding-top: 0;
-    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-bottom: var(--toolbar-safe-bottom, 0px);
 }
 
 /* ── 读经计划视图：rp-container 自行管理顶/底安全区+间距，
    覆盖 body 内联的 padding-top/bottom 防止双重叠加 ── */
 body.cx-reading-plan-page {
     padding-top: 0;
-    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-bottom: var(--toolbar-safe-bottom, 0px);
 }
 
 .bible-chapter-bar {
@@ -903,7 +916,7 @@ body.cx-reading-plan-page {
     align-items: center;
     justify-content: space-around;
     padding: 8px 12px;
-    padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(8px + var(--toolbar-safe-bottom, 0px));
     background: var(--surface, #fff);
     border-top: 1px solid var(--border, #eee);
     box-shadow: 0 -2px 8px rgba(0,0,0,0.08);
@@ -1577,10 +1590,12 @@ body.cx-reading-plan-page {
     display: flex;
     align-items: center;
     justify-content: space-around;
+    gap: 6px;
     /* 关键修复：box-sizing:border-box 下 height 已含 padding-bottom，
-       必须把安全区内边距加回高度，否则 iOS 上内容区被压缩到极小 */
-    height: calc(36px + env(safe-area-inset-bottom, 0px));
-    padding-bottom: env(safe-area-inset-bottom, 0px);
+       必须把安全区内边距加回高度，否则 iOS 上内容区被压缩到极小。
+       安全区空白经 --toolbar-safe-bottom 收紧（iPhone 约 34px→10px） */
+    height: calc(36px + var(--toolbar-safe-bottom, 0px));
+    padding-bottom: var(--toolbar-safe-bottom, 0px);
     background: var(--bg-color, #fff);
     border-top: 1px solid var(--toolbar-border, #e0e0e0);
     z-index: 900;
@@ -1595,7 +1610,10 @@ body.cx-reading-plan-page {
     border: none;
     color: var(--toolbar-text, #666);
     font-size:18px;
-    min-width: 40px;
+    /* flex:1 让按钮平分底边栏宽度，消除 space-around 在宽屏(iOS PWA 横屏/iPad)
+       下按钮间过大的空白；min-width:0 允许收缩到内容以下 */
+    flex: 1 1 0;
+    min-width: 0;
     /* 与工具栏内容区(36px)等高，避免图标溢出到安全区外 */
     height: 36px;
     cursor: pointer;
@@ -1837,7 +1855,7 @@ body.cx-reading-plan-page .toolbar-scripture-icon {
 .bible-reading {
     /* padding-top 由 JS 根据 fixedChapterBar 实际 offsetHeight 动态设置，
        确保经文内容紧贴章节栏底边；此处 rem 值作为回退兜底 */
-    padding: calc(2.944rem + env(safe-area-inset-top, 0px)) 0.889rem calc(2rem + env(safe-area-inset-bottom, 0px));
+    padding: calc(2.944rem + env(safe-area-inset-top, 0px)) 0.889rem calc(2rem + var(--toolbar-safe-bottom, 0px));
     max-width: 40rem;
     margin: 0 auto;
     background: var(--bg-color, var(--surface, #fff));
@@ -2252,7 +2270,7 @@ body.cx-reading-plan-page .toolbar-scripture-icon {
     }
     .bible-reading {
         /* 平板端 padding-top 由 JS 动态设置，rem 值作为回退兜底 */
-        padding: calc(3rem + env(safe-area-inset-top, 0px)) 1.333rem calc(2rem + env(safe-area-inset-bottom, 0px));
+        padding: calc(3rem + env(safe-area-inset-top, 0px)) 1.333rem calc(2rem + var(--toolbar-safe-bottom, 0px));
     }
     .verse-divider {
         margin: 0 -1.333rem;
@@ -2261,6 +2279,10 @@ body.cx-reading-plan-page .toolbar-scripture-icon {
         font-size:1.111rem;
     }
     .bible-verse {
+        font-size: var(--bible-font-size, 0.944rem);
+    }
+    /* 弹窗字号与平板正文同基准：串珠/注解/经文弹窗在 ≥768px 下不再比正文大 6% */
+    .scripture-popup {
         font-size: var(--bible-font-size, 0.944rem);
     }
     .bible-header-section {
@@ -3108,7 +3130,7 @@ body,
 
     /* ── 底部工具栏：缩高度 ── */
     .bottom-toolbar {
-    height: calc(36px + env(safe-area-inset-bottom, 0px));
+    height: calc(36px + var(--toolbar-safe-bottom, 0px));
     }
     .toolbar-btn {
         height: 32px;
@@ -3119,7 +3141,7 @@ body,
     /* ── 经文阅读区：大幅缩减上下 padding，最大化阅读面积 ── */
     .bible-reading {
         /* 横屏 padding-top 由 JS 动态设置，rem 值作为回退兜底 */
-        padding: calc(2.167rem + env(safe-area-inset-top, 0px)) 0.444rem calc(2rem + env(safe-area-inset-bottom, 0px));
+        padding: calc(2.167rem + env(safe-area-inset-top, 0px)) 0.444rem calc(2rem + var(--toolbar-safe-bottom, 0px));
         max-width: none;
     }
     .bible-title {
@@ -3162,13 +3184,22 @@ body,
         line-height: 1.7;
         padding: 0.333rem 0;
     }
+    /* 弹窗内经文行同步收紧，与横屏矮窗正文行距一致 */
+    .scripture-popup-verse {
+        line-height: 1.7;
+    }
+    /* 横屏矮窗正文回到 1rem 基准：弹窗同样回到 1rem，
+       覆盖上方平板（≥768px）0.944rem，避免叠加命中时弹窗比正文小 */
+    .scripture-popup {
+        font-size: var(--bible-font-size, 1rem);
+    }
     .verse-divider {
         margin: 0 -0.444rem;
     }
 
     /* ── 朗读控制弹窗：位置适配更矮的底栏 ── */
     .speech-dialog {
-        bottom: calc(36px + env(safe-area-inset-bottom, 0px));
+        bottom: calc(36px + var(--toolbar-safe-bottom, 0px));
         padding: 6px 12px;
     }
     .sd-play-pause {
@@ -3245,7 +3276,7 @@ body,
     }
     body.cx-reading-plan-page .swipe-slider .bible-reading {
         /* 横屏 padding-top 由 JS 动态设置，rem 值作为回退兜底 */
-        padding: calc(2.167rem + env(safe-area-inset-top, 0px)) 0.444rem calc(2rem + env(safe-area-inset-bottom, 0px));
+        padding: calc(2.167rem + env(safe-area-inset-top, 0px)) 0.444rem calc(2rem + var(--toolbar-safe-bottom, 0px));
     }
     .rp-date-bar {
         min-height: 30px;
@@ -3268,7 +3299,7 @@ body,
         font-size:14px;
     }
     .bottom-toolbar {
-        height: calc(32px + env(safe-area-inset-bottom, 0px));
+        height: calc(32px + var(--toolbar-safe-bottom, 0px));
     }
     .toolbar-btn {
         height: 28px;
@@ -3277,7 +3308,7 @@ body,
     }
     .bible-reading {
         /* 极矮横屏 padding-top 由 JS 动态设置，rem 值作为回退兜底 */
-        padding: calc(1.722rem + env(safe-area-inset-top, 0px)) 0.333rem calc(1.778rem + env(safe-area-inset-bottom, 0px));
+        padding: calc(1.722rem + env(safe-area-inset-top, 0px)) 0.333rem calc(1.778rem + var(--toolbar-safe-bottom, 0px));
         max-width: none;
     }
     .bible-title {
@@ -3287,6 +3318,10 @@ body,
     .bible-verse {
         line-height: 1.6;
         padding: 0.222rem 0;
+    }
+    /* 极矮横屏弹窗内经文行同步 1.6，与正文一致 */
+    .scripture-popup-verse {
+        line-height: 1.6;
     }
     .verse-divider {
         margin: 0 -0.333rem;
@@ -3298,7 +3333,7 @@ body,
         padding: 0.222rem 0;
     }
     .speech-dialog {
-        bottom: calc(32px + env(safe-area-inset-bottom, 0px));
+        bottom: calc(32px + var(--toolbar-safe-bottom, 0px));
     }
 
     /* ── 读经计划：极矮横屏适配 ── */
@@ -3307,7 +3342,7 @@ body,
     }
     body.cx-reading-plan-page .swipe-slider .bible-reading {
         /* 极矮横屏 padding-top 由 JS 动态设置，rem 值作为回退兜底 */
-        padding: calc(1.722rem + env(safe-area-inset-top, 0px)) 0.333rem calc(1.778rem + env(safe-area-inset-bottom, 0px));
+        padding: calc(1.722rem + env(safe-area-inset-top, 0px)) 0.333rem calc(1.778rem + var(--toolbar-safe-bottom, 0px));
     }
     .rp-date-bar {
         min-height: 24px;
@@ -3330,7 +3365,7 @@ body,
     min-height: 100vh;
     background: var(--bg-color, #fff);
     color: var(--text-color, #2C1810);
-    padding-bottom: calc(36px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(36px + var(--toolbar-safe-bottom, 0px));
     animation: fadeIn 0.2s ease-in-out;
 }
 .rp-container.rp-day-view {
@@ -4008,7 +4043,7 @@ body.cx-reading-plan-page .rp-container {
 /* swipe-slider 内的 .bible-reading 已脱离 .rp-container，需单独设置 padding-top 匹配固定日期栏高度，padding-bottom 匹配底部工具栏高度 */
 body.cx-reading-plan-page .swipe-slider .bible-reading {
     /* padding-top 由 JS 动态设置，rem 值作为回退兜底 */
-    padding: calc(2.944rem + env(safe-area-inset-top, 0px)) 0.889rem calc(2rem + env(safe-area-inset-bottom, 0px));
+    padding: calc(2.944rem + env(safe-area-inset-top, 0px)) 0.889rem calc(2rem + var(--toolbar-safe-bottom, 0px));
 }
 
 /* 横屏时背景仍铺满视口，正文和控件避开左右刘海。 */
