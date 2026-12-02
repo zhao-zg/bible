@@ -3274,6 +3274,8 @@
       } else if (window.AppUpdate && window.AppUpdate.showPwaUpdateDialog) {
         window.AppUpdate.showPwaUpdateDialog({ root: window.CX_ROOT || './' });
       }
+      // 检查更新时同步刷新 sponsor 配置（version.json 中的 sponsor.enable 覆盖本地）
+      _fetchSponsorConfig();
       // 延迟重置，确保内部异步 fetch 能读到 _manualCheckActive=true
       setTimeout(function() { if (window.BK) BK._manualCheckActive = false; }, 10000);
     } else if (action === 'feedback') {
@@ -3928,6 +3930,7 @@ if (window.BK) window.BK._manualCheckActive = true;
     return race.then(function(data) {
       if (!data || !data.sponsor) return;
       var s = data.sponsor;
+      var el = document.getElementById('cxSponsorMenuItem');
       if (s.enable) {
         var baseUrl = data._baseUrl || '';
         // 将相对路径拼接到命中服务器的基础 URL
@@ -3936,8 +3939,11 @@ if (window.BK) window.BK._manualCheckActive = true;
         if (wxQr && wxQr.charAt(0) === '/' && baseUrl) wxQr = baseUrl + wxQr;
         if (zfbQr && zfbQr.charAt(0) === '/' && baseUrl) zfbQr = baseUrl + zfbQr;
         window.CX_SPONSOR = { enable: true, wxQr: wxQr, zfbQr: zfbQr };
-        var el = document.getElementById('cxSponsorMenuItem');
         if (el) el.style.display = 'flex';
+      } else {
+        // 服务器返回 enable=false：隐藏顾念微工入口，清除本地配置
+        window.CX_SPONSOR = { enable: false };
+        if (el) el.style.display = 'none';
       }
     });
   }
