@@ -484,8 +484,9 @@ mark.cx-tts-sent.cx-tts-active{background-color:rgba(79,125,219,0.22)}
 }
 .xref-ref:hover,.xref-ref:active{color:var(--xr-ref-hover,#4A5E2E)}
 /* 弹窗内上标与正文一致：字重 600、字号 0.68rem（root 基准，与 .bible-verse 上标同值；
-   不用 .68em，避免平板正文 0.944rem 基准下上标跟着缩小而与正文上标不一致） */
-.scripture-popup .fn-ref,.scripture-popup .xref-ref{font-weight:600;font-size:.68rem}
+   不用 .68em，避免平板正文 0.944rem 基准下上标跟着缩小而与正文上标不一致）。
+   padding 同步 .bible-verse 上标的 0 .15em——决定相邻标记（注N↔串a）及标记↔正文的间隙 */
+.scripture-popup .fn-ref,.scripture-popup .xref-ref{font-weight:600;font-size:.68rem;padding:0 .15em}
 .verse-ref{color:var(--brand);text-decoration:underline;text-decoration-style:dotted;text-underline-offset:2px;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .verse-ref:hover{color:var(--brand-dark,#5C2E0D)}
 .scripture-ref--inline{cursor:pointer;color:var(--brand);text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px;font-size:inherit;margin-left:0;-webkit-tap-highlight-color:transparent}
