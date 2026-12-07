@@ -38,6 +38,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     name: Build
+    permissions:
+      contents: read
     if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     steps:
       - uses: actions/checkout@v4
@@ -59,28 +61,78 @@ jobs:
       - name: Build
         run: python main.py
 
-      - name: Download latest APK from GitHub Releases
+      - name: Download APK from GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "🔍 正在从 GitHub Releases 获取最新 APK..."
-          release_info=$(curl -s -H "Authorization: token $GH_TOKEN" \
-            https://api.github.com/repos/zhao-zg/bible/releases/latest)
+          set -euo pipefail
+          VERSION=$(jq -r '.version' app_config.json)
+          EXPECTED="bible-v${VERSION}.apk"
+          echo "🔍 期望安装包: $EXPECTED"
 
-          download_url=$(echo "$release_info" | jq -r '.assets[] | select(.name | test("apk$")) | .url' | head -1)
-          apk_name=$(echo "$release_info" | jq -r '.assets[] | select(.name | test("apk$")) | .name' | head -1)
+          release_info=$(curl -fsS --retry 3 --retry-delay 5 \
+            -H "Authorization: token $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/zhao-zg/bible/releases/latest) || {
+              echo "❌ 请求 GitHub Releases API 失败（可能是限流或鉴权问题）"; exit 1;
+            }
 
-          if [ -n "$download_url" ] && [ "$download_url" != "null" ]; then
-            echo "📦 下载: $apk_name"
-            curl -L -H "Authorization: token $GH_TOKEN" \
-              -H "Accept: application/octet-stream" \
-              -o "output/$apk_name" \
-              "$download_url"
-            echo "✅ APK 已下载到 output/$apk_name"
-            ls -lh "output/$apk_name"
-          else
-            echo "⚠️ 未找到 APK 文件，跳过下载"
+          # API 返回错误 JSON（无 assets 字段）时直接失败，绝不静默部署不含 APK 的站点
+          if ! echo "$release_info" | jq -e '.assets' >/dev/null 2>&1; then
+            echo "❌ 获取 Release 失败："
+            echo "$release_info" | jq -r '.message // .' || true
+            exit 1
           fi
+
+          # 1) 优先精确匹配当前版本的 APK，避免 Release 里堆积的旧 APK 被误选
+          download_url=$(echo "$release_info" | jq -r --arg n "$EXPECTED" \
+            '.assets[] | select(.name == $n) | .url' | head -1)
+
+          # 2) 当前版本尚未发布时，回退到该 Release 中最新的 APK（按创建时间倒序）
+          if [ -z "$download_url" ] || [ "$download_url" = "null" ]; then
+            echo "⚠️ Release 中未找到 $EXPECTED，回退到最新 APK"
+            download_url=$(echo "$release_info" | jq -r \
+              '[.assets[] | select(.name | endswith(".apk"))] | sort_by(.created_at) | reverse | .[0].url // empty')
+          fi
+
+          if [ -z "$download_url" ] || [ "$download_url" = "null" ]; then
+            echo "❌ Release 中没有 APK 资产，终止部署（避免 version.json 指向不存在的文件）"
+            echo "$release_info" | jq -r '.assets[].name'
+            exit 1
+          fi
+
+          apk_name=$(echo "$release_info" | jq -r --arg u "$download_url" \
+            '.assets[] | select(.url == $u) | .name' | head -1)
+          echo "📦 下载: $apk_name"
+
+          # 清掉上一次构建遗留的 APK，防止部署出多余/过期安装包
+          rm -f output/*.apk
+          curl -fL --retry 3 --retry-delay 5 \
+            -H "Authorization: token $GH_TOKEN" \
+            -H "Accept: application/octet-stream" \
+            -o "output/$apk_name" \
+            "$download_url"
+
+          # 3) 校验下载到的确实是 APK（ZIP 格式）且体积合理，防止把 HTML 错误页当安装包
+          python3 -c "import os,sys,zipfile; p=os.path.join('output',sys.argv[1]); s=os.path.getsize(p); ok_size=s>=1024*1024; ok_zip=zipfile.is_zipfile(p); print(f'❌ {p} 只有 {s} 字节，不是有效 APK') if not ok_size else print(f'❌ {p} 不是 ZIP/APK 格式（可能是网页错误页）') if not ok_zip else print(f'✅ APK 校验通过: {p} ({s/1024/1024:.2f} MB)'); sys.exit(0 if ok_size and ok_zip else 1)" "$apk_name"
+          ls -lh "output/$apk_name"
+
+          # 4) 回退到其它版本时同步修正 version.json，保证客户端下载链接有效
+          if [ "$apk_name" != "$EXPECTED" ]; then
+            fallback_version=$(echo "$apk_name" | sed -E 's/^bible-v(.+)\.apk$/\1/')
+            echo "⚠️ 当前版本 APK 尚未发布，version.json 调整为 $fallback_version"
+            tmp=$(mktemp)
+            jq --arg v "$fallback_version" --arg f "$apk_name" \
+              '.apk_version=$v | .apk_file=$f' output/version.json > "$tmp"
+            mv "$tmp" output/version.json
+          fi
+
+          # 5) 写入 apk_size，供客户端显示安装包体积并辅助校验
+          apk_size=$(stat -c%s "output/$apk_name")
+          tmp=$(mktemp)
+          jq --argjson s "$apk_size" '.apk_size=$s' output/version.json > "$tmp"
+          mv "$tmp" output/version.json
+          cat output/version.json
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4

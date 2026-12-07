@@ -101,7 +101,22 @@ export async function onRequest(context) {
 
   // 未验证访客：放行例外资源（APK 更新检查、赞助二维码、测速文件）
   if (isExempt(path)) {
-    return next();
+    const response = await next();
+    // APK 缺失时 Pages 会回退到 index.html（200 + text/html），客户端会把网页
+    // 当成安装包下载，得到“很小的坏包”。这里显式返回 404，让问题立刻暴露。
+    if (path.endsWith('.apk')) {
+      const contentType = (response.headers.get('Content-Type') || '').toLowerCase();
+      if (response.status === 404 || contentType.startsWith('text/html')) {
+        return new Response('APK not found', {
+          status: 404,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Cache-Control': 'no-store',
+          },
+        });
+      }
+    }
+    return response;
   }
 
   // 其余所有请求（含 / 和 JS/CSS/JSON 等）：直接返回自包含伪装页

@@ -372,6 +372,16 @@
                 
                 var downloadTime = ((Date.now() - startDownloadTime) / 1000).toFixed(1);
                 console.log('[APK下载] 下载完成:', (blob.size / 1024 / 1024).toFixed(2), 'MB, 耗时:', downloadTime, 's');
+
+                // 防御：服务器缺少 APK 时可能返回 HTML 错误页（很小的“坏包”），
+                // APK 本质是 ZIP，正常应以 PK(0x50 0x4B) 开头，提前识别并明确报错
+                var headBytes = new Uint8Array(0);
+                try {
+                    headBytes = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
+                } catch (e) {}
+                if (headBytes.length >= 2 && !(headBytes[0] === 0x50 && headBytes[1] === 0x4B)) {
+                    throw new Error('下载到的不是 APK 安装包（服务器返回了网页，可能安装包未上传），请稍后重试');
+                }
                 
                 if (onProgress) onProgress('下载完成，正在保存...', 80, 0, blob.size);
                 
