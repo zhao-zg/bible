@@ -499,6 +499,49 @@ test('the empty reading-plan page keeps all four choices together with tappable 
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('cx_reading_plans'))[0].type), 'one');
 });
 
+test('choosing a plan type uses the selected start date instead of January 1', async t => {
+    const page = await navigationPage(t);
+    await page.evaluate(() => {
+        localStorage.removeItem('cx_reading_plans');
+        localStorage.removeItem('cx_reading_plan_active');
+        CXRouter.navigate('reading-plan');
+    });
+    await page.locator('.rp-empty').waitFor();
+    const today = await page.evaluate(() => {
+        const d = new Date(), p = n => String(n).padStart(2, '0');
+        return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+    });
+    assert.equal(await page.locator('#rpListStartDate').inputValue(), today);
+    await page.locator('#rpListStartDate').fill('2026-06-15');
+    await page.locator('.rp-type-card[data-type="one"] .rp-type-arrow').tap();
+    await page.waitForURL('**/#/reading-plan/*/*');
+    const inst = await page.evaluate(() => JSON.parse(localStorage.getItem('cx_reading_plans'))[0]);
+    assert.equal(inst.startDate, '2026-06-15');
+    assert.equal(inst.year, 2026);
+    await page.evaluate(id => CXRouter.navigate('reading-plan/' + id + '/1'), inst.id);
+    await page.waitForFunction(() => document.querySelector('.rp-date-label')?.textContent === '6月15日');
+});
+
+test('the create dialog defaults to today and can switch to January 1', async t => {
+    const page = await navigationPage(t);
+    await openPlanDay(page);
+    await page.locator('[data-action="toggle-drawer"]').click();
+    await page.locator('[data-action="drawer-tab"][data-tab="records"]').click();
+    await page.locator('[data-action="show-create"]').click();
+    await page.locator('#rpCreateStartDate').waitFor();
+    const today = await page.evaluate(() => {
+        const d = new Date(), p = n => String(n).padStart(2, '0');
+        return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+    });
+    assert.equal(await page.locator('#rpCreateStartDate').inputValue(), today);
+    const year = await page.evaluate(() => new Date().getFullYear());
+    await page.locator('#rpCreateDialog [data-action="start-preset"][data-preset="year-start"]').click();
+    assert.equal(await page.locator('#rpCreateStartDate').inputValue(), year + '-01-01');
+    await page.locator('#rpCreateDialog [data-action="create-plan"][data-type="one"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('cx_reading_plans')).length === 2);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('cx_reading_plans'))[0].startDate), year + '-01-01');
+});
+
 async function openPlanDay(page, day = 2) {
     await page.evaluate(day => CXRouter.navigate('reading-plan/back-test/' + day), day);
     await page.waitForFunction(day =>

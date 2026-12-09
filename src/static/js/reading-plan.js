@@ -58,7 +58,7 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
   var ACTIVE_KEY = 'cx_reading_plan_active';
   function getActiveInstId() { try { return localStorage.getItem(ACTIVE_KEY) || ''; } catch (e) { return ''; } }
   function setActiveInstId(id) { try { if (id) localStorage.setItem(ACTIVE_KEY, id); else localStorage.removeItem(ACTIVE_KEY); } catch (e) {} }
-  var _lastCreate = { at: 0, type: '', inst: null };
+  var _lastCreate = { at: 0, type: '', start: '', inst: null };
   function pad2(n) { return n < 10 ? '0' + n : '' + n; }
 
   function stripMarkers(s) { return s.replace(/\{\d+\}/g, '').replace(/\[[a-z]\]/gi, ''); }
@@ -78,6 +78,9 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
 
   // 界面/计划文案的繁体映射（长词条在前：split/join 全表按序执行，短词先命中会破坏长词）
   var _PLAN_HANT = [
+    ['选好日期后，点下方周期即可开始', '選好日期後，點下方週期即可開始'],
+    ['从该日期起算第 1 天', '從該日期起算第 1 天'],
+    ['开始日期', '開始日期'],
     ['删除后无法恢复', '刪除後無法恢復'],
     ['删除读经记录', '刪除讀經記錄'],
     ['确定删除', '確定刪除'],
@@ -185,6 +188,17 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
   function dateForDay(year, dayNum) {
     var d = new Date(year, 0, dayNum);
     return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+  // 规范化计划开始日期（YYYY-MM-DD）；无效或未填写时回退为今天
+  function normalizeStartDate(value) {
+    var s = String(value || '');
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (m) {
+      var y = +m[1], mo = +m[2], d = +m[3];
+      var dt = new Date(y, mo - 1, d);
+      if (dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d) return s;
+    }
+    return todayStr();
   }
   function daysInYear(year) { return Math.floor((yearStart(year + 1) - yearStart(year)) / 864e5); }
   function daysInMonth(year, m) { return new Date(year, m + 1, 0).getDate(); }
@@ -365,17 +379,19 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
     for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
     return null;
   }
-  function createInstance(type) {
+  function createInstance(type, startDate) {
     var now = Date.now();
-    // 短时间内重复选择同一类型视为误触（如双击/连点），复用刚创建的进度，避免产生重复记录
-    if (_lastCreate.inst && _lastCreate.type === type && now - _lastCreate.at < 600 && getInstance(_lastCreate.inst.id)) {
+    var start = normalizeStartDate(startDate);
+    // 短时间内重复选择同一类型、同一开始日期视为误触（如双击/连点），复用刚创建的进度
+    if (_lastCreate.inst && _lastCreate.type === type && _lastCreate.start === start && now - _lastCreate.at < 600 && getInstance(_lastCreate.inst.id)) {
       return _lastCreate.inst;
     }
     var list = loadInstances(), d = new Date();
-    var inst = { id: uid(), type: type, planIds: PLAN_TYPES[type].planIds.slice(), startDate: d.getFullYear() + '-01-01', year: d.getFullYear(), createdAt: d.toISOString(), completed: {} };
+    var startYear = parseInt(start.split('-')[0], 10) || d.getFullYear();
+    var inst = { id: uid(), type: type, planIds: PLAN_TYPES[type].planIds.slice(), startDate: start, year: startYear, createdAt: d.toISOString(), completed: {} };
     list.unshift(inst); saveInstances(list);
     setActiveInstId(inst.id);
-    _lastCreate = { at: now, type: type, inst: inst };
+    _lastCreate = { at: now, type: type, start: start, inst: inst };
     return inst;
   }
   function markDay(instanceId, dayNum) {
@@ -619,6 +635,7 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
     var html = '<div class="rp-container">';
     html += '<div class="rp-header"><button class="rp-back" data-action="go-back">\u2039</button><h2 class="rp-title">' + _planText('\u8bfb\u7ecf\u8ba1\u5212') + '</h2></div>';
     html += '<div class="rp-empty"><div class="rp-empty-icon">\uD83D\uDCD6</div><p>' + _planText('\u8fd8\u6ca1\u6709\u8bfb\u7ecf\u8ba1\u5212') + '</p><p class="rp-empty-hint">' + _planText('\u9009\u62e9\u4e0b\u65b9\u7c7b\u578b\u5f00\u59cb\u4f60\u7684\u8bfb\u7ecf\u4e4b\u65c5') + '</p></div>';
+    html += _startDatePickerHtml('rpListStartDate');
     html += _buildTypeCards();
     html += '</div>';
     app.innerHTML = html;
@@ -638,6 +655,30 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
       html += '<div class="rp-type-arrow">\u203a</div></div>';
     }
     return html + '</div>';
+  }
+
+  // 开始日期选择（计划选择页 + 新增记录对话框共用）
+  function _startDatePickerHtml(inputId) {
+    var today = todayStr();
+    var html = '<div class="rp-start-box">';
+    html += '<div class="rp-start-head"><span class="rp-start-label">' + _planText('\u5f00\u59cb\u65e5\u671f') + '</span>';
+    html += '<span class="rp-start-hint">' + _planText('\u4ece\u8be5\u65e5\u671f\u8d77\u7b97\u7b2c 1 \u5929') + '</span></div>';
+    html += '<div class="rp-start-row">';
+    html += '<input class="rp-start-input" id="' + inputId + '" type="date" value="' + today + '" max="' + today + '" aria-label="' + _planText('\u5f00\u59cb\u65e5\u671f') + '">';
+    html += '<button type="button" class="rp-start-chip" data-action="start-preset" data-preset="today" data-target="' + inputId + '">' + _planText('\u4eca\u5929') + '</button>';
+    html += '<button type="button" class="rp-start-chip" data-action="start-preset" data-preset="year-start" data-target="' + inputId + '">' + _planText('\u4eca\u5e741\u67081\u65e5') + '</button>';
+    html += '</div></div>';
+    return html;
+  }
+  function _readStartDate(inputId) {
+    var el = document.getElementById(inputId);
+    return normalizeStartDate(el ? el.value : '');
+  }
+  function _setStartPreset(preset, inputId) {
+    var el = document.getElementById(inputId);
+    if (!el) return;
+    var year = new Date().getFullYear();
+    el.value = preset === 'year-start' ? (year + '-01-01') : todayStr();
   }
 
   // ══════════════════════════════════════════════════════════
@@ -1812,7 +1853,9 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
     if (document.getElementById('rpCreateDialog')) return;
     var ov = document.createElement('div');
     ov.id = 'rpCreateDialog'; ov.className = 'rp-dialog-overlay';
-    var types = Object.keys(PLAN_TYPES), html = '<div class="rp-dialog"><div class="rp-dialog-title">' + _planText('\u65b0\u589e\u8bfb\u7ecf\u8bb0\u5f55') + '</div>';
+    var types = Object.keys(PLAN_TYPES), html = '<div class="rp-dialog rp-dialog-create"><div class="rp-dialog-title">' + _planText('\u65b0\u589e\u8bfb\u7ecf\u8bb0\u5f55') + '</div>';
+    html += _startDatePickerHtml('rpCreateStartDate');
+    html += '<div class="rp-dialog-create-hint">' + _planText('\u9009\u597d\u65e5\u671f\u540e\uff0c\u70b9\u4e0b\u65b9\u5468\u671f\u5373\u53ef\u5f00\u59cb') + '</div>';
     for (var i = 0; i < types.length; i++) {
       var key = types[i], pt = PLAN_TYPES[key];
       html += '<div class="rp-dialog-option" data-action="create-plan" data-type="' + key + '"><div class="rp-dialog-opt-icon">' + pt.icon + '</div><div class="rp-dialog-opt-body"><div class="rp-dialog-opt-label">' + esc(_planText(pt.label)) + '</div><div class="rp-dialog-opt-desc">' + esc(_planText(pt.desc)) + '</div></div></div>';
@@ -1963,10 +2006,13 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
           closeDrawer(); showCreateDialog(); break;
         case 'delete-plan':
           showDeleteDialog(t.dataset.id); break;
+        case 'start-preset':
+          _setStartPreset(t.dataset.preset, t.dataset.target); break;
         case 'create-plan':
         case 'quick-create':
           var type = t.dataset.type;
-          var inst = createInstance(type);
+          var startInputId = action === 'create-plan' ? 'rpCreateStartDate' : 'rpListStartDate';
+          var inst = createInstance(type, _readStartDate(startInputId));
           closeDialog(); closeDrawer();
           _currentInstId = inst.id; _currentDay = _todayDay(inst);
           setActiveInstId(inst.id);
@@ -2007,7 +2053,7 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
       var t = e.target.closest('[data-action]');
       if (!t || !dialog.contains(t)) return;
       if (t.dataset.action === 'create-plan') {
-        var inst = createInstance(t.dataset.type);
+        var inst = createInstance(t.dataset.type, _readStartDate('rpCreateStartDate'));
         closeDialog(); _currentInstId = inst.id; _currentDay = _todayDay(inst);
         renderDayContent(inst, _currentDay);
         // 同步路由 + 持久化页面记忆
@@ -2016,6 +2062,8 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
           try { history.replaceState(null, '', _dHash); } catch(e) { window.location.hash = _dHash; }
         }
         if (win.CXSavePage) { try { win.CXSavePage(); } catch(e) {} }
+      } else if (t.dataset.action === 'start-preset') {
+        _setStartPreset(t.dataset.preset, t.dataset.target);
       } else if (t.dataset.action === 'close-dialog') { closeDialog(); }
     });
 

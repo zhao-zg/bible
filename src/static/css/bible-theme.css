@@ -3762,6 +3762,65 @@ body.cx-reading-plan-page .rp-container {
 .rp-type-desc { font-size:14px; color: var(--text-muted, #8B7355); margin-top: 2px; }
 .rp-type-arrow { font-size:19px; color: var(--text-muted, #8B7355); flex-shrink: 0; }
 
+/* ── Start date picker ── */
+.rp-start-box {
+    margin: 0 12px 14px;
+    padding: 10px 12px;
+    background: var(--section-bg, #fff);
+    border: 1px solid var(--border, #DDD8D2);
+    border-radius: 10px;
+}
+.rp-dialog-create .rp-start-box { margin: 0 0 14px; }
+.rp-start-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+.rp-start-label { font-size:14px; font-weight: 600; color: var(--heading, #2C1810); }
+.rp-start-hint { font-size:12px; color: var(--text-muted, #8B7355); text-align: right; }
+.rp-start-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.rp-start-input {
+    flex: 1 1 120px;
+    width: auto;
+    min-width: 0;
+    height: 38px;
+    padding: 0 8px;
+    border: 1px solid var(--border, #DDD8D2);
+    border-radius: 8px;
+    background: var(--bg-color, #fff);
+    color: var(--text-color, #2C1810);
+    font-size:14px;
+    font-family: inherit;
+    color-scheme: light;
+}
+.rp-start-chip {
+    flex: 0 0 auto;
+    height: 38px;
+    padding: 0 10px;
+    border: 1px solid var(--border, #DDD8D2);
+    border-radius: 8px;
+    background: var(--bg-color, #fff);
+    color: var(--text-color, #2C1810);
+    font-size:13px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+@media (max-width: 340px) {
+    .rp-start-input { flex-basis: 100%; }
+    .rp-start-chip { flex: 1 1 0; }
+}
+.rp-start-chip:active { background: var(--section-bg, #fff); }
+[data-theme="dark-gray"] .rp-start-input,
+[data-theme="night"] .rp-start-input { color-scheme: dark; }
+.rp-dialog-create-hint {
+    font-size: 12px;
+    color: var(--text-muted, #8B7355);
+    text-align: center;
+    margin: -4px 0 10px;
+}
+
 .rp-create-btn {
     display: block;
     margin: 16px 12px;
@@ -3854,6 +3913,8 @@ body.cx-reading-plan-page .rp-container {
     border-radius: 16px 16px 0 0;
     width: 100%;
     max-width: 500px;
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
     padding: 20px 16px calc(20px + env(safe-area-inset-bottom, 0px));
     animation: slideUp 0.2s ease-out;
 }
