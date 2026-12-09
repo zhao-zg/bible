@@ -52,6 +52,13 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
   }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).substr(2, 5); }
   function getRoot() { return win.CX_ROOT || './'; }
+
+  // 上次使用的进度 ID：从工具栏/旧地址进入 #/reading-plan（不带实例 ID）时优先恢复它，
+  // 避免存在多条进度时总是跳到 instances[0]（误触多建的那条）。
+  var ACTIVE_KEY = 'cx_reading_plan_active';
+  function getActiveInstId() { try { return localStorage.getItem(ACTIVE_KEY) || ''; } catch (e) { return ''; } }
+  function setActiveInstId(id) { try { if (id) localStorage.setItem(ACTIVE_KEY, id); else localStorage.removeItem(ACTIVE_KEY); } catch (e) {} }
+  var _lastCreate = { at: 0, type: '', inst: null };
   function pad2(n) { return n < 10 ? '0' + n : '' + n; }
 
   function stripMarkers(s) { return s.replace(/\{\d+\}/g, '').replace(/\[[a-z]\]/gi, ''); }
@@ -71,6 +78,10 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
 
   // 界面/计划文案的繁体映射（长词条在前：split/join 全表按序执行，短词先命中会破坏长词）
   var _PLAN_HANT = [
+    ['删除后无法恢复', '刪除後無法恢復'],
+    ['删除读经记录', '刪除讀經記錄'],
+    ['确定删除', '確定刪除'],
+    ['删除', '刪除'],
     ['四个月读完整本圣经', '四個月讀完整本聖經'],
     ['两年读完整本圣经', '兩年讀完整本聖經'],
     ['全年读完整本圣经', '全年讀完整本聖經'],
@@ -339,6 +350,10 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
         for (var j = 0; j < inst.planIds.length; j++) {
           if (PLAN_ID_RENAMES[inst.planIds[j]]) { inst.planIds[j] = PLAN_ID_RENAMES[inst.planIds[j]]; migrated = true; }
         }
+      } else if (inst && PLAN_TYPES[inst.type]) {
+        // 类型合法但缺少 planIds（旧数据/异常写入）：补全，避免进入计划后无内容
+        inst.planIds = PLAN_TYPES[inst.type].planIds.slice();
+        migrated = true;
       }
     }
     if (migrated) saveInstances(list);
@@ -351,9 +366,17 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
     return null;
   }
   function createInstance(type) {
-    var list = loadInstances(), now = new Date();
-    var inst = { id: uid(), type: type, planIds: PLAN_TYPES[type].planIds.slice(), startDate: now.getFullYear() + '-01-01', year: now.getFullYear(), createdAt: now.toISOString(), completed: {} };
-    list.unshift(inst); saveInstances(list); return inst;
+    var now = Date.now();
+    // 短时间内重复选择同一类型视为误触（如双击/连点），复用刚创建的进度，避免产生重复记录
+    if (_lastCreate.inst && _lastCreate.type === type && now - _lastCreate.at < 600 && getInstance(_lastCreate.inst.id)) {
+      return _lastCreate.inst;
+    }
+    var list = loadInstances(), d = new Date();
+    var inst = { id: uid(), type: type, planIds: PLAN_TYPES[type].planIds.slice(), startDate: d.getFullYear() + '-01-01', year: d.getFullYear(), createdAt: d.toISOString(), completed: {} };
+    list.unshift(inst); saveInstances(list);
+    setActiveInstId(inst.id);
+    _lastCreate = { at: now, type: type, inst: inst };
+    return inst;
   }
   function markDay(instanceId, dayNum) {
     var list = loadInstances();
@@ -366,7 +389,33 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
     }
     return null;
   }
-  function deleteInstance(id) { saveInstances(loadInstances().filter(function (x) { return x.id !== id; })); }
+  function deleteInstance(id) {
+    saveInstances(loadInstances().filter(function (x) { return x.id !== id; }));
+    if (getActiveInstId() === id) setActiveInstId('');
+  }
+  // 选择默认进度：优先上次使用的实例；其次优先进度最靠前的一条，
+  // 避免误触新建的空进度（排在列表最前）抢占入口。
+  function _pickInstance() {
+    var activeId = getActiveInstId();
+    if (activeId) {
+      var active = getInstance(activeId);
+      if (active) return active;
+    }
+    var list = loadInstances();
+    if (!list.length) return null;
+    if (!_planData) return list[0];
+    var best = list[0], bestRatio = -1, bestCreated = Infinity;
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      var total = planTotal(c);
+      var ratio = total > 0 ? completedCount(c) / total : 0;
+      var created = c.createdAt ? Date.parse(c.createdAt) : 0;
+      if (ratio > bestRatio + 1e-9 || (Math.abs(ratio - bestRatio) <= 1e-9 && created < bestCreated)) {
+        best = c; bestRatio = ratio; bestCreated = created;
+      }
+    }
+    return best;
+  }
   function completedCount(inst) { return inst.completed ? Object.keys(inst.completed).length : 0; }
   function planTotal(inst) {
     // 计划实际天数（一年 364 / 两年 728 / 四个月 121 / 半年 182），
@@ -487,7 +536,7 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
     var bar = document.getElementById('fixedChapterBar');
     if (bar) bar.style.display = 'none';
 
-    var earlyInst = instanceId ? getInstance(instanceId) : loadInstances()[0];
+    var earlyInst = instanceId ? getInstance(instanceId) : _pickInstance();
     var type = earlyInst && PLAN_TYPES[earlyInst.type];
     var earlyDay, earlyRendered = false;
     if (earlyInst && type && earlyInst.planIds && earlyInst.planIds.length === 1 && earlyInst.planIds[0] === type.planIds[0]) {
@@ -518,6 +567,7 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
         var inst = getInstance(instanceId);
         if (!inst) { renderPlanList(); return; }
         _currentInstId = inst.id;
+        setActiveInstId(inst.id);
         _currentDay = clampDay(inst, dayNum ? parseInt(dayNum, 10) : _dayIndex(inst, todayStr()));
         // 超范围的 URL 天序号（如四个月计划的 /329）修正为实际天，避免地址与内容不一致
         var _wantDay = dayNum ? parseInt(dayNum, 10) : 0;
@@ -526,12 +576,19 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
         }
         renderDayContent(inst, _currentDay, { keepVisible: earlyRendered });
       } else {
-        var instances = loadInstances();
-        if (instances.length > 0) {
-          _currentInstId = instances[0].id;
-          _currentDay = clampDay(instances[0], _dayIndex(instances[0], todayStr()));
-          renderDayContent(instances[0], _currentDay, { keepVisible: earlyRendered });
+        var inst0 = _pickInstance();
+        if (inst0) {
+          _currentInstId = inst0.id;
+          setActiveInstId(inst0.id);
+          _currentDay = clampDay(inst0, _dayIndex(inst0, todayStr()));
+          renderDayContent(inst0, _currentDay, { keepVisible: earlyRendered });
+          // 无实例 ID 的入口（工具栏/旧地址）补全地址，刷新或返回时仍停留在同一进度
+          var _entryHash = '#/reading-plan/' + inst0.id + '/' + _currentDay;
+          if (!win.location.hash || win.location.hash === '#/reading-plan') {
+            try { history.replaceState(null, '', _entryHash); } catch (e) {}
+          }
         } else {
+          setActiveInstId('');
           _currentInstId = null; _currentDay = null;
           renderPlanList();
         }
@@ -1652,12 +1709,20 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
       html += '<div class="rp-record-group"><div class="rp-record-group-title">' + (pt ? pt.icon + ' ' + _planText(pt.label) : type) + '</div>';
       for (var gi = 0; gi < group.length; gi++) {
         var g = group[gi], dn = completedCount(g), tt = planTotal(g);
+        var gLabel = pt ? _planText(pt.label) : type;
+        var delLabel = _planText('\u5220\u9664') + ' ' + gLabel + ' ' + (g.startDate || '');
         html += '<div class="rp-record-card' + (g.id === inst.id ? ' current' : '') + '" data-action="switch-plan" data-id="' + g.id + '">';
+        html += '<div class="rp-record-main">';
         html += '<div class="rp-record-date">' + _planText('\u5f00\u59cb: ') + esc(g.startDate) + '</div>';
-        html += '<div class="rp-record-meta">' + esc(pt ? _planText(pt.label) : type) + '  ' + dn + '/' + tt + '</div>';
-        html += '<div class="rp-progress-bar"><div class="rp-progress-fill" style="width:' + (tt > 0 ? Math.round(dn / tt * 100) : 0) + '%"></div></div>';
-        if (g.id === inst.id) html += '<div class="rp-record-badge">' + _planText('\u5f53\u524d') + '</div>';
+        html += '<div class="rp-record-meta">' + esc(gLabel) + '  ' + dn + '/' + tt;
+        if (g.id === inst.id) html += '<span class="rp-record-badge">' + _planText('\u5f53\u524d') + '</span>';
         html += '</div>';
+        html += '<div class="rp-progress-bar"><div class="rp-progress-fill" style="width:' + (tt > 0 ? Math.round(dn / tt * 100) : 0) + '%"></div></div>';
+        html += '</div>';
+        html += '<div class="rp-record-actions">';
+        html += '<button class="rp-record-del" data-action="delete-plan" data-id="' + g.id + '" aria-label="' + esc(delLabel) + '" title="' + esc(delLabel) + '">';
+        html += '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v5"/><path d="M14 11v5"/></svg>';
+        html += '</button></div></div>';
       }
       html += '</div>';
     }
@@ -1769,6 +1834,71 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
     }
   }
 
+  // ── 删除记录确认对话框 ──
+  var _deleteBackFn = null;
+  function showDeleteDialog(id) {
+    if (document.getElementById('rpDeleteDialog')) return;
+    var inst = getInstance(id);
+    if (!inst) return;
+    var pt = PLAN_TYPES[inst.type];
+    var label = pt ? _planText(pt.label) : String(inst.type || '');
+    var startDate = inst.startDate || (((inst.year || new Date().getFullYear())) + '-01-01');
+    var done = completedCount(inst), total = planTotal(inst);
+    var ov = document.createElement('div');
+    ov.id = 'rpDeleteDialog'; ov.className = 'rp-dialog-overlay';
+    var html = '<div class="rp-dialog rp-dialog-confirm" role="dialog" aria-modal="true" aria-labelledby="rpDeleteDialogTitle">';
+    html += '<div class="rp-dialog-title" id="rpDeleteDialogTitle">' + _planText('\u5220\u9664\u8bfb\u7ecf\u8bb0\u5f55') + '</div>';
+    html += '<div class="rp-delete-summary"><div class="rp-delete-name">\u300c' + esc(label) + '\u300d</div>';
+    html += '<div class="rp-delete-meta">' + _planText('\u5f00\u59cb: ') + esc(startDate) + ' \u00b7 ' + _planText('\u5df2\u8bfb') + ' ' + done + '/' + total + '</div></div>';
+    html += '<div class="rp-delete-warning">' + _planText('\u5220\u9664\u540e\u65e0\u6cd5\u6062\u590d\u3002') + '</div>';
+    html += '<div class="rp-dialog-actions"><button class="rp-dialog-cancel" data-action="close-delete">' + _planText('\u53d6\u6d88') + '</button>';
+    html += '<button class="rp-dialog-danger" data-action="confirm-delete" data-id="' + esc(id) + '">' + _planText('\u5220\u9664') + '</button></div>';
+    html += '</div>';
+    ov.innerHTML = html;
+    document.body.appendChild(ov);
+    ov.addEventListener('click', function (e) { if (e.target === ov) closeDeleteDialog(); });
+    if (win.CX && win.CX.backStack) {
+      _deleteBackFn = function () { _deleteBackFn = null; closeDeleteDialog(); };
+      win.CX.backStack.push(_deleteBackFn);
+    }
+  }
+  function closeDeleteDialog() {
+    var el = document.getElementById('rpDeleteDialog');
+    if (el) el.parentNode.removeChild(el);
+    if (_deleteBackFn && win.CX && win.CX.backStack) {
+      win.CX.backStack.remove(_deleteBackFn);
+      _deleteBackFn = null;
+    }
+  }
+  function deletePlanById(id) {
+    var wasCurrent = (_currentInstId === id);
+    deleteInstance(id);
+    closeDeleteDialog();
+    if (wasCurrent) {
+      var next = _pickInstance();
+      if (next) {
+        _currentInstId = next.id;
+        setActiveInstId(next.id);
+        _currentDay = _todayDay(next);
+        renderDayContent(next, _currentDay);
+        var hash = '#/reading-plan/' + next.id + '/' + _currentDay;
+        if (window.location.hash !== hash) {
+          try { history.replaceState(null, '', hash); } catch (e) { window.location.hash = hash; }
+        }
+      } else {
+        _currentInstId = null; _currentDay = null;
+        renderPlanList();
+        if (window.location.hash !== '#/reading-plan') {
+          try { history.replaceState(null, '', '#/reading-plan'); } catch (e) { window.location.hash = '#/reading-plan'; }
+        }
+      }
+      if (win.CXSavePage) { try { win.CXSavePage(); } catch (e) {} }
+    } else {
+      // 删除的是其它记录：留在当前进度，仅刷新记录列表
+      _switchDrawerTab('records');
+    }
+  }
+
   // ══════════════════════════════════════════════════════════
   //  事件委托
   // ══════════════════════════════════════════════════════════
@@ -1831,12 +1961,15 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
           break;
         case 'show-create':
           closeDrawer(); showCreateDialog(); break;
+        case 'delete-plan':
+          showDeleteDialog(t.dataset.id); break;
         case 'create-plan':
         case 'quick-create':
           var type = t.dataset.type;
           var inst = createInstance(type);
           closeDialog(); closeDrawer();
           _currentInstId = inst.id; _currentDay = _todayDay(inst);
+          setActiveInstId(inst.id);
           renderDayContent(inst, _currentDay);
           // 同步路由 + 持久化页面记忆
           var _createHash = '#/reading-plan/' + _currentInstId + '/' + _currentDay;
@@ -1847,6 +1980,7 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
           break;
         case 'switch-plan':
           _currentInstId = t.dataset.id;
+          setActiveInstId(t.dataset.id);
           closeDrawer();
           var inst = getInstance(_currentInstId);
           if (inst) {
@@ -1884,15 +2018,25 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
         if (win.CXSavePage) { try { win.CXSavePage(); } catch(e) {} }
       } else if (t.dataset.action === 'close-dialog') { closeDialog(); }
     });
+
+    // 删除确认对话框（挂在 body，不在 #app 内，需单独委托）
+    document.addEventListener('click', function (e) {
+      var dialog = document.getElementById('rpDeleteDialog');
+      if (!dialog) return;
+      var t = e.target.closest('[data-action]');
+      if (!t || !dialog.contains(t)) return;
+      if (t.dataset.action === 'confirm-delete') { deletePlanById(t.dataset.id); }
+      else if (t.dataset.action === 'close-delete') { closeDeleteDialog(); }
+    });
   }
 
   function _isSamePage(instId, dayNum) {
     // 判断路由参数是否与当前读经计划页一致，用于跳过重复渲染
     if (_renderPending || _renderFailed) return false;
     if (!instId) {
-      // 无指定实例ID时，使用当前第一个实例
-      var instances = loadInstances();
-      if (instances.length > 0) instId = instances[0].id;
+      // 无指定实例ID时，使用上次使用的进度（与 render 的默认选择一致）
+      var activeInst = _pickInstance();
+      if (activeInst) instId = activeInst.id;
     }
     if (!dayNum) {
       var _inst0 = getInstance(instId);
@@ -1905,12 +2049,9 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
 
   // 跳转到当天
   function goToToday() {
-    var inst = getInstance(_currentInstId);
-    if (!inst) {
-      var instances = loadInstances();
-      if (instances.length > 0) inst = instances[0];
-    }
+    var inst = getInstance(_currentInstId) || _pickInstance();
     if (inst) {
+      setActiveInstId(inst.id);
       var day = _todayDay(inst);   // 四个月/半年计划读完后停在最后一天
       if (_currentDay === day && _currentInstId === inst.id) return; // 已在当天
       _currentInstId = inst.id;
@@ -1958,6 +2099,7 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
   });
   function cleanup() {
     closeDialog();
+    closeDeleteDialog();
     closeDrawer();
     _renderGen++;
     _renderPending = false;

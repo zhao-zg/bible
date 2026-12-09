@@ -1088,3 +1088,70 @@ test('reopening a plan after system back ignores the old swipe and still allows 
     await page.waitForFunction(() => location.hash === '#/reading-plan/back-test/2');
     assert.equal(await page.locator('.center-page .bible-verse-lang').textContent(), 'Chapter 2');
 });
+
+test('entering the plan without an id opens the last used record instead of the newest one', async t => {
+    const page = await navigationPage(t);
+    await page.evaluate(() => {
+        localStorage.setItem('cx_reading_plans', JSON.stringify([
+            { id: 'dup-plan', type: 'one', planIds: ['one'], year: 2026, startDate: '2026-01-01', completed: {} },
+            { id: 'back-test', type: 'one', planIds: ['one'], year: 2026, startDate: '2026-01-01', completed: {} }
+        ]));
+    });
+    await openPlanDay(page);
+    assert.equal(await page.evaluate(() => localStorage.getItem('cx_reading_plan_active')), 'back-test');
+    await page.locator('#readingPlanToolbarBtn').click();
+    await waitForBible(page);
+    await page.locator('#readingPlanToolbarBtn').click();
+    await page.waitForURL('**/#/reading-plan/back-test/*');
+    assert.ok((await page.evaluate(() => location.hash)).startsWith('#/reading-plan/back-test/'));
+    assert.equal(await page.evaluate(() => localStorage.getItem('cx_reading_plan_active')), 'back-test');
+});
+
+test('without a remembered record the plan entry prefers the one with real progress', async t => {
+    const page = await navigationPage(t);
+    await page.evaluate(() => {
+        localStorage.removeItem('cx_reading_plan_active');
+        localStorage.setItem('cx_reading_plans', JSON.stringify([
+            { id: 'dup-plan', type: 'one', planIds: ['one'], year: 2026, startDate: '2026-01-01', createdAt: '2026-01-02T00:00:00.000Z', completed: {} },
+            { id: 'back-test', type: 'one', planIds: ['one'], year: 2026, startDate: '2026-01-01', createdAt: '2026-01-01T00:00:00.000Z', completed: { '1': { at: '2026-01-01T02:00:00.000Z' }, '2': { at: '2026-01-01T02:00:00.000Z' } } }
+        ]));
+        CXRouter.navigate('reading-plan');
+    });
+    await page.waitForURL('**/#/reading-plan/back-test/*');
+    assert.ok((await page.evaluate(() => location.hash)).startsWith('#/reading-plan/back-test/'));
+    assert.equal(await page.evaluate(() => localStorage.getItem('cx_reading_plan_active')), 'back-test');
+});
+
+test('reading records can be deleted with confirmation and the last deletion returns to the chooser', async t => {
+    const page = await navigationPage(t);
+    await page.evaluate(() => {
+        localStorage.setItem('cx_reading_plans', JSON.stringify([
+            { id: 'dup-plan', type: 'one', planIds: ['one'], year: 2026, startDate: '2026-01-01', completed: {} },
+            { id: 'back-test', type: 'one', planIds: ['one'], year: 2026, startDate: '2026-01-01', completed: {} }
+        ]));
+    });
+    await openPlanDay(page);
+    await page.locator('[data-action="toggle-drawer"]').click();
+    await page.locator('[data-action="drawer-tab"][data-tab="records"]').click();
+    assert.equal(await page.locator('.rp-record-card').count(), 2);
+
+    await page.locator('[data-action="delete-plan"][data-id="dup-plan"]').click();
+    await page.locator('#rpDeleteDialog').waitFor();
+    await page.locator('#rpDeleteDialog [data-action="close-delete"]').click();
+    assert.equal(await page.locator('#rpDeleteDialog').count(), 0);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('cx_reading_plans')).length), 2);
+
+    await page.locator('[data-action="delete-plan"][data-id="dup-plan"]').click();
+    await page.locator('#rpDeleteDialog [data-action="confirm-delete"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('cx_reading_plans')).length === 1);
+    assert.equal(await page.locator('#rpDeleteDialog').count(), 0);
+    assert.equal(await page.locator('.rp-record-card').count(), 1);
+    assert.equal(await page.locator('.rp-record-card .rp-record-badge').count(), 1);
+
+    await page.locator('[data-action="delete-plan"][data-id="back-test"]').click();
+    await page.locator('#rpDeleteDialog [data-action="confirm-delete"]').click();
+    await page.waitForFunction(() => localStorage.getItem('cx_reading_plans') === '[]');
+    await page.locator('.rp-empty').waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem('cx_reading_plan_active')), null);
+    assert.equal(await page.evaluate(() => location.hash), '#/reading-plan');
+});

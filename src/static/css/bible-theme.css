@@ -3610,17 +3610,31 @@ body.cx-reading-plan-page .rp-container {
     padding-left: 2px;
 }
 .rp-record-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     background: var(--section-bg, #fff);
+    border: 1px solid var(--border, #DDD8D2);
+    border-left: 3px solid transparent;
     border-radius: 10px;
     padding: 12px 14px;
-    margin-bottom: 8px;
+    margin-bottom: 10px;
+    box-shadow: var(--shadow-sm, 0 1px 4px rgba(0,0,0,0.06));
     cursor: pointer;
     transition: background 0.15s;
     -webkit-tap-highlight-color: transparent;
     position: relative;
 }
+.rp-record-main { flex: 1; min-width: 0; }
+.rp-record-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    flex-shrink: 0;
+}
 .rp-record-card.current {
-    border-left: 3px solid var(--accent, #8B4513);
+    border-left-color: var(--accent, #8B4513);
 }
 .rp-record-card:active { background: var(--divider, #E0D5C8); }
 .rp-record-date {
@@ -3629,15 +3643,20 @@ body.cx-reading-plan-page .rp-container {
     margin-bottom: 3px;
 }
 .rp-record-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
     font-size:14px;
     color: var(--text-color, #2C1810);
 }
 .rp-record-progress { margin-top: 6px; }
 .rp-progress-bar {
-    height: 4px;
-    background: var(--divider, #E0D5C8);
-    border-radius: 2px;
+    height: 5px;
+    background: rgba(var(--accent-rgb, 139,69,19), 0.28);
+    border-radius: 3px;
     overflow: hidden;
+    margin-top: 6px;
 }
 .rp-progress-fill {
     height: 100%;
@@ -3646,14 +3665,29 @@ body.cx-reading-plan-page .rp-container {
     transition: width 0.3s;
 }
 .rp-record-badge {
-    position: absolute;
-    top: 8px; right: 10px;
     font-size:11px;
+    line-height: 1.4;
     background: var(--accent, #8B4513);
     color: var(--brand-text, #fff);
     padding: 1px 6px;
     border-radius: 3px;
 }
+.rp-record-del {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 1px solid var(--danger-border, #E8B8A8);
+    border-radius: 10px;
+    background: var(--danger-bg, #FEF0EC);
+    color: var(--danger-text, #A04830);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: background 0.15s;
+}
+.rp-record-del:active { background: var(--danger-bg-active, #FDD8D0); }
 .rp-records-footer {
     text-align: center;
     font-size:14px;
@@ -3861,6 +3895,54 @@ body.cx-reading-plan-page .rp-container {
     -webkit-tap-highlight-color: transparent;
 }
 .rp-dialog-cancel:active { background: var(--section-bg, #fff); }
+.rp-dialog-confirm .rp-dialog-title { margin-bottom: 12px; }
+.rp-delete-summary {
+    background: var(--section-bg, #F4F0EB);
+    border-radius: 10px;
+    padding: 12px 14px;
+    text-align: center;
+    margin-bottom: 10px;
+}
+.rp-delete-name {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--heading, #2C1810);
+    margin-bottom: 4px;
+}
+.rp-delete-meta {
+    font-size: 13px;
+    color: var(--text-muted, #8B7355);
+}
+.rp-delete-warning {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--danger-text, #A04830);
+    text-align: center;
+    margin-bottom: 16px;
+}
+[data-theme="dark-gray"] .rp-delete-warning { color: #F0A090; }
+.rp-dialog-actions { display: flex; gap: 12px; }
+.rp-dialog-actions .rp-dialog-cancel {
+    flex: 1;
+    width: auto;
+    margin-top: 0;
+    background: var(--section-bg, #fff);
+    color: var(--text-color, #2C1810);
+    border: 1px solid var(--text-muted, #8B7355);
+}
+.rp-dialog-danger {
+    flex: 1;
+    padding: 12px;
+    border: none;
+    border-radius: 10px;
+    background: var(--danger, #A04830);
+    color: var(--brand-text, #fff);
+    font-size:14px;
+    font-weight: 600;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+.rp-dialog-danger:active { opacity: 0.85; }
 
 @keyframes slideUp {
     from { transform: translateY(100%); }
