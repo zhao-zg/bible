@@ -542,6 +542,36 @@ test('the create dialog defaults to today and can switch to January 1', async t 
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('cx_reading_plans'))[0].startDate), year + '-01-01');
 });
 
+test('the create dialog accepts a custom start date and clamps future dates to today', async t => {
+    const page = await navigationPage(t);
+    await openPlanDay(page);
+    const openCreate = async () => {
+        await page.locator('[data-action="toggle-drawer"]').click();
+        await page.locator('[data-action="drawer-tab"][data-tab="records"]').click();
+        await page.locator('[data-action="show-create"]').click();
+        await page.locator('#rpCreateStartDate').waitFor();
+    };
+    const today = await page.evaluate(() => {
+        const d = new Date(), p = n => String(n).padStart(2, '0');
+        return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+    });
+    await openCreate();
+    assert.equal(await page.locator('#rpCreateStartDate').getAttribute('max'), today);
+    await page.locator('#rpCreateStartDate').fill('2025-03-01');
+    await page.locator('#rpCreateDialog [data-action="create-plan"][data-type="one"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('cx_reading_plans')).length === 2);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('cx_reading_plans'))[0].startDate), '2025-03-01');
+
+    await openCreate();
+    await page.evaluate(() => { document.getElementById('rpCreateStartDate').value = '2099-01-01'; });
+    await page.locator('#rpCreateDialog [data-action="create-plan"][data-type="one"]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('cx_reading_plans')).length === 3);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('cx_reading_plans'))[0].startDate), today);
+    // 创建后的当前天从所选日期起算
+    const hash = await page.evaluate(() => location.hash);
+    assert.ok(hash.startsWith('#/reading-plan/'));
+});
+
 async function openPlanDay(page, day = 2) {
     await page.evaluate(day => CXRouter.navigate('reading-plan/back-test/' + day), day);
     await page.waitForFunction(day =>

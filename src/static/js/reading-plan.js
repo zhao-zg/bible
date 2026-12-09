@@ -196,11 +196,14 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
     if (m) {
       var y = +m[1], mo = +m[2], d = +m[3];
       var dt = new Date(y, mo - 1, d);
-      if (dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d) return s;
+      if (dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d) {
+        // 不允许未来日期（即使浏览器未执行 max 校验）
+        return s > todayStr() ? todayStr() : s;
+      }
     }
     return todayStr();
   }
-  function daysInYear(year) { return Math.floor((yearStart(year + 1) - yearStart(year)) / 864e5); }
+  function daysInYear(year) { return Math.round((yearStart(year + 1) - yearStart(year)) / 864e5); }
   function daysInMonth(year, m) { return new Date(year, m + 1, 0).getDate(); }
   function firstDayOfMonth(year, m) { return new Date(year, m, 1).getDay(); }
 
@@ -224,7 +227,7 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
     if (p.length !== 3) return 1;
     var target = new Date(+p[0], +p[1] - 1, +p[2]);
     var s = _instStartDate(inst);
-    return Math.floor((target - s) / 864e5) + 1;
+    return Math.round((target - s) / 864e5) + 1;
   }
   function _dayIndex(inst, dateStr) {
     return clampDay(inst, _rawDayIndex(inst, dateStr));
@@ -1853,7 +1856,9 @@ var PLAN_ID_RENAMES = { 'kO': 'one', 'LU': 'one', '2k': 'one', 'zy': 'one' };
     if (document.getElementById('rpCreateDialog')) return;
     var ov = document.createElement('div');
     ov.id = 'rpCreateDialog'; ov.className = 'rp-dialog-overlay';
-    var types = Object.keys(PLAN_TYPES), html = '<div class="rp-dialog rp-dialog-create"><div class="rp-dialog-title">' + _planText('\u65b0\u589e\u8bfb\u7ecf\u8bb0\u5f55') + '</div>';
+    ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
+    var types = Object.keys(PLAN_TYPES), html = '<div class="rp-dialog rp-dialog-create"><div class="rp-dialog-title" id="rpCreateDialogTitle">' + _planText('\u65b0\u589e\u8bfb\u7ecf\u8bb0\u5f55') + '</div>';
+    ov.setAttribute('aria-labelledby', 'rpCreateDialogTitle');
     html += _startDatePickerHtml('rpCreateStartDate');
     html += '<div class="rp-dialog-create-hint">' + _planText('\u9009\u597d\u65e5\u671f\u540e\uff0c\u70b9\u4e0b\u65b9\u5468\u671f\u5373\u53ef\u5f00\u59cb') + '</div>';
     for (var i = 0; i < types.length; i++) {

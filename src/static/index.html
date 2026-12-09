@@ -464,10 +464,11 @@
                     var lastPageIsBible=lastHash.indexOf('#/bible/')===0;
                     var lastPageIsPlan=lastHash.indexOf('#/reading-plan/')===0;
                     console.log('[页面记忆] lastHash="' + lastHash + '" lastPageIsMain=' + lastPageIsMain + ' lastPageIsBible=' + lastPageIsBible + ' lastPageIsPlan=' + lastPageIsPlan + ' timeDiff=' + timeDiff);
-                    // 精确还原上次离开的页面（经文页或读经计划页），让冷启动回到用户最后停留处。
-                    if(!lastPageIsMain && (lastPageIsBible || lastPageIsPlan)){
+                    // 仅精确还原经文页；读经计划等子页面一律交给 router 回到最近阅读的经文，
+                    // 避免在计划页退出后冷启动直接落回计划页。
+                    if(!lastPageIsMain && lastPageIsBible){
                         sessionStorage.setItem('cx_has_restored','true');
-                        console.log('[页面记忆] 恢复至' + (lastPageIsBible?'经文页':'读经计划页') + ' lastHash="' + lastHash + '"');
+                        console.log('[页面记忆] 恢复至经文页 lastHash="' + lastHash + '"');
                         // 用 replaceState 改写 hash 而不触发 hashchange，避免冷启动时
                         // Router.start() 的首次 dispatch 与本次赋值引发的第二次 dispatch 重复渲染。
                         // （replaceState 在所有现代 WebView 均支持；失败时回退到 location.hash）

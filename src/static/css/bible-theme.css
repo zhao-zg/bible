@@ -3785,31 +3785,38 @@ body.cx-reading-plan-page .rp-container {
     flex: 1 1 120px;
     width: auto;
     min-width: 0;
-    height: 38px;
+    height: 40px;
     padding: 0 8px;
     border: 1px solid var(--border, #DDD8D2);
     border-radius: 8px;
     background: var(--bg-color, #fff);
     color: var(--text-color, #2C1810);
-    font-size:14px;
+    font-size:16px;
     font-family: inherit;
     color-scheme: light;
 }
 .rp-start-chip {
     flex: 0 0 auto;
-    height: 38px;
+    height: 40px;
     padding: 0 10px;
     border: 1px solid var(--border, #DDD8D2);
     border-radius: 8px;
     background: var(--bg-color, #fff);
     color: var(--text-color, #2C1810);
-    font-size:13px;
+    font-size:14px;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
 }
 @media (max-width: 340px) {
     .rp-start-input { flex-basis: 100%; }
     .rp-start-chip { flex: 1 1 0; }
+    /* 窄屏下压缩新增对话框，确保取消按钮无需滚动即可完整显示 */
+    .rp-dialog-create .rp-start-box { padding: 8px 10px; margin-bottom: 10px; }
+    .rp-dialog-create .rp-start-head { margin-bottom: 6px; }
+    .rp-dialog-create .rp-start-row { gap: 6px; }
+    .rp-dialog-create .rp-start-input,
+    .rp-dialog-create .rp-start-chip { height: 36px; }
+    .rp-dialog-create .rp-dialog-option { padding: 11px 14px; margin-bottom: 6px; }
 }
 .rp-start-chip:active { background: var(--section-bg, #fff); }
 [data-theme="dark-gray"] .rp-start-input,
