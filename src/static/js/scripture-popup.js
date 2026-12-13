@@ -1199,8 +1199,9 @@
     return text;
   }
 
-  /* 用导出期预解析的区间（footnote_link）渲染注解：
-     区间由权威数据给出，不再依赖运行时正则推断，边界精确、无散文误报。
+  /* 用导出期预解析的区间渲染注解：区间来自正版 footnote_link，
+     并经导出脚本用同一套文法补上正版漏识别的括号引用（如「（王下二四～二五；）」
+     「（四四；）」「（亚十二～十四，罗九27～29。）」），边界精确、无散文误报。
      返回 null 表示数据不可用，调用方回退到 wrapRefs。 */
   function renderNoteWithSpans(text, spans) {
     if (!text || !spans || !spans.length) return null;

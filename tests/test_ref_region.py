@@ -129,12 +129,13 @@ class BeadTest(_Base):
 
 
 class ExportedSpansTest(_Base):
-    def test_clickable_spans_are_exactly_the_official_regions(self):
+    def test_clickable_spans_match_official_regions_when_supplement_disabled(self):
         regions = {}
         for nid, s, e in self.conn.execute("SELECT note_id, start, end FROM footnote_link"):
             regions.setdefault(nid, []).append((s, e))
         self.assertEqual(sum(len(v) for v in regions.values()), 20395)
-        spans = E._preload_note_refs(self.conn, self.parser, self.ctx)
+        # supplement=False：可点区间与正版逐字一致（正版漏识别的括号组不可点）
+        spans = E._preload_note_refs(self.conn, self.parser, self.ctx, supplement=False)
         self.assertEqual(set(spans), set(regions))          # 没有区间的注解不可点
         for nid, items in spans.items():
             self.assertEqual([(it["s"], it["e"]) for it in items], sorted(regions[nid]),
@@ -159,8 +160,84 @@ class ExportedSpansTest(_Base):
         self.assertEqual(item["x"], "49,1,10;49,3,9;54,1,4,2")
 
 
+class SupplementTest(_Base):
+    """正版 footnote_link 漏识别的括号引用，由 _supplement_missing_refs 补可点区间。"""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.spans = E._preload_note_refs(cls.conn, cls.parser, cls.ctx)
+
+    def items(self, book, chapter, verse, seq=1):
+        """→ [(可点文字, r, n)]"""
+        nid, note = self.conn.execute(
+            "SELECT _id, note FROM footnote WHERE book_index=? AND chapter=? AND section=? AND seq=?",
+            (book, chapter, verse, seq),
+        ).fetchone()
+        return [(str(note)[it["s"]:it["e"]], it.get("r", ""), it.get("n", ""))
+                for it in self.spans[nid]]
+
+    def test_book_led_parenthetical_groups_get_spans(self):
+        # 结47:1「（四三10～11；）」「（四四；）」「（四五～四六。）」
+        it = self.items(26, 47, 1)
+        self.assertIn(("四四", "结44:0", ""), it)
+        self.assertIn(("四五～四六", "结45-结46", ""), it)
+        self.assertIn(("四三10～11", "结43:10-11", ""), it)
+
+    def test_group_continuation_of_bare_chapters(self):
+        # 民19:9 注2「（十一～十四，十六；）」：组首省略书卷、后续裸章号
+        it = self.items(4, 19, 9, 2)
+        self.assertIn(("十一～十四", "民11-民14", ""), it)
+        self.assertIn(("十六", "民16:0", ""), it)
+
+    def test_bare_digit_plus_punctuation_is_verse_ref(self):
+        # 赛42:4「（3；）」= 本节上下文里的赛42:3
+        it = self.items(23, 42, 4)
+        self.assertIn(("3", "赛42:3", ""), it)
+        self.assertIn(("3节", "赛42:3", ""), it)
+
+    def test_see_plus_bare_chapter(self):
+        self.assertIn(("十八", "创18:0", ""), self.items(1, 13, 18))    # 「参十八。」
+        self.assertIn(("七三", "诗73:0", ""), self.items(19, 131, 2))   # 「参七三。」
+        self.assertIn(("三章", "赛3:0", ""), self.items(23, 4, 1))      # 「（三章）」
+
+    def test_ratio_groups_stay_unlinked(self):
+        # 民7:10「一倍（十二、）二倍（二十四、）」是倍数表达，不是章号引用
+        refs = {r for _t, r, _n in self.items(4, 7, 10)}
+        self.assertNotIn("民12:0", refs)
+        self.assertNotIn("民24:0", refs)
+
+    def test_official_spans_are_preserved(self):
+        regions = {}
+        for nid, s, e in self.conn.execute("SELECT note_id, start, end FROM footnote_link"):
+            regions.setdefault(nid, []).append((s, e))
+        for nid, items in self.spans.items():
+            coords = {(it["s"], it["e"]) for it in items}
+            for s, e in regions.get(nid, []):
+                self.assertIn((s, e), coords, "注 %d 的正版区间 %r 被改写" % (nid, (s, e)))
+        self.assertEqual(sum(len(v) for v in self.spans.values()), 20395 + 182)
+
+
 class TraditionalTest(_Base):
     DB = "zh_hant_rcv.db"
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.spans = E._preload_note_refs(cls.conn, cls.parser, cls.ctx)
+
+    def items(self, book, chapter, verse, seq=1):
+        nid, note = self.conn.execute(
+            "SELECT _id, note FROM footnote WHERE book_index=? AND chapter=? AND section=? AND seq=?",
+            (book, chapter, verse, seq),
+        ).fetchone()
+        return [(str(note)[it["s"]:it["e"]], it.get("r", ""), it.get("n", ""))
+                for it in self.spans[nid]]
+
+    def test_supplement_handles_traditional_see_word(self):
+        # 繁体注文用「參/見」：利25:9「參十六，」、賽4:1「（三章）」
+        self.assertIn(("十六", "利16:0", ""), self.items(3, 25, 9))
+        self.assertIn(("三章", "賽3:0", ""), self.items(23, 4, 1))
 
     def test_traditional_grammar_words(self):
         self.assertEqual(self.resolve(9, 21, 13, "詩三四標題"), [("詩三四標題", "19,34", "")])

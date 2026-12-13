@@ -590,17 +590,179 @@ def _join_items(items: List[dict]) -> dict:
     return merged
 
 
+# ── 正版漏识别引用的补充 ─────────────────────────────────────────────
+# 正版 footnote_link 只标出一部分括号引用：「（王下二四～二五；）」
+# 「（四四；）」「（四五～四六。）」「（亚十二～十四，罗九27～29。）」这些在正版里
+# 都不可点。这里在正版区间之外，对括号组按「整段都是引用串」的同一语法
+# （region=True）再解析一遍，只补「书卷缩写开头」或「纯章号」的引用——
+# 散文里的数字（「三这数字」「一倍（十二、）二倍（二十四、）」）不算引经。
+_SUPP_MAX_NOTE_TARGETS = 60          # 注指针目标过多时只保留引经、不挂「注」
+_CN_NUMERALS = "〇○零一二三四五六七八九十百"
+_SUPP_PAREN_RE = re.compile(r"[（(]([^（()）]{1,80})[）)]")
+_SUPP_BARE_CHAPTER_RE = re.compile(
+    rf"^[{_CN_NUMERALS}]+(?:[～~\-—][{_CN_NUMERALS}]+)?(?:章)?$"
+)
+# 「参十八。」「见十六，」（繁体为「參/見」）：参/见 + 裸章号（可带章范围）
+_SUPP_SEE_CHAPTER_RE = re.compile(
+    rf"^(?:参|參|见|見)\s*(?:[0-9０-９]+|[{_CN_NUMERALS}]+)"
+    rf"(?:\s*[～~\-—－]\s*(?:[0-9０-９]+|[{_CN_NUMERALS}]+))?\s*[。，、；：]?$"
+)
+_SUPP_REF_GAP_RE = re.compile(r"^[，、；;：:\s　]*$")
+_SUPP_LEAD_WORDS = ("见", "参", "比较", "对照", "并", "或", "及", "和", "与", "另见")
+_SUPP_RATIO_CHARS = ("倍", "乘")     # 「十二乘一倍（十二、）二倍（二十四、）或五倍（六十，）」
+
+
+def _supplement_book_acronyms(parser) -> List[str]:
+    """所有书卷缩写，长的在前（避免「撒下」被「撒」抢先匹配）。"""
+    return sorted(
+        {str(b[1]) for b in parser.books.values() if b and b[1]},
+        key=len, reverse=True,
+    )
+
+
+def _supplement_book_led(text: str, idx: int, acronyms: List[str]) -> bool:
+    """idx 起的引用是否以书卷缩写开头（允许「见 / 参 / 比较」等前导词）。"""
+    seg = text[idx:]
+    for word in _SUPP_LEAD_WORDS:
+        if seg.startswith(word):
+            seg = seg[len(word):].lstrip("　 ，、")
+            break
+    return any(seg.startswith(acr) for acr in acronyms)
+
+
+def _supplement_chapter_only(items: List[dict]) -> bool:
+    """裸章号括号组只接受整章 / 章范围，避免把散文里的节号当章号。"""
+    for it in items:
+        token = str(it.get("r") or "")
+        if not token:
+            return False
+        if not (token.endswith(":0") or "-" in token):
+            return False
+    return True
+
+
+def _supplement_group_items(parser, book: int, chapter: int, verse: int,
+                            inner: str, text: str, start: int,
+                            acronyms: List[str], ctx) -> List[dict]:
+    """解析一个括号组 → 候选区间（已排除散文数字等误识别），坐标平移到整条注文。"""
+    bare = inner.strip()
+    # 「（3；）」这类「数字+标点」的括号组是本节上下文里的节号引用（如赛42:4 的「（3；）」）
+    if re.fullmatch(r"[0-9０-９]+\s*[。，、；：]", bare):
+        items = resolve_region(parser, book, chapter, verse, inner, ctx)
+        if len(items) == 1 and ":" in str(items[0].get("r") or "") \
+                and not str(items[0].get("r") or "").endswith(":0"):
+            item = dict(items[0])
+            item["s"] = item["s"] + start
+            item["e"] = item["e"] + start
+            return [item]
+        return []
+    core = bare.rstrip("；;。，,、：:")
+    if len(core) < 2 or not any("\u4e00" <= c <= "\u9fff" for c in core):
+        return []
+    gap_end = start + len(inner) + 1          # 括号内文字之后的「）」
+    before = text[start - 2:start - 1] if start >= 2 else ""   # 括号前的字（start-1 是「（」）
+    after = text[gap_end:gap_end + 1]
+    if core[-1] in _SUPP_RATIO_CHARS or before in _SUPP_RATIO_CHARS \
+            or after in _SUPP_RATIO_CHARS:
+        return []
+    # 「（参十八。）」「（见十六，）」：参/见 + 裸章号（可带范围）是明确的同卷互引，
+    # 不带书卷缩写，只有「参/见」前缀，不能用书卷缩写规则判断。
+    if _SUPP_SEE_CHAPTER_RE.match(bare):
+        items = resolve_region(parser, book, chapter, verse, inner, ctx)
+        if len(items) == 1:
+            item = dict(items[0])
+            item["s"] += start
+            item["e"] += start
+            return [item]
+        return []
+    items = resolve_region(parser, book, chapter, verse, inner, ctx)
+    if not items:
+        return []
+    kept: List[dict] = []
+    if _SUPP_BARE_CHAPTER_RE.match(core):
+        if not _supplement_chapter_only(items):
+            return []
+        kept = list(items)
+    else:
+        # 组内引用必须是同一串引用（间隔只有标点），否则「（就如诗三九5的“一生”）」
+        # 里的「一」也会被当成章号。组首允许省略书卷的续引（如「15～16，见太二四31」）。
+        prev_hi = None
+        for it in items:
+            ref = str(it.get("r") or "")
+            ok = _supplement_book_led(inner, it["s"], acronyms)
+            if not ok and prev_hi is not None:
+                ok = bool(_SUPP_REF_GAP_RE.match(inner[prev_hi:it["s"]]))
+            if not ok and prev_hi is None and it["s"] == 0 \
+                    and ("-" in ref or (":" in ref and not ref.endswith(":0"))):
+                ok = True
+            if not ok:
+                if prev_hi is None:
+                    return []
+                continue          # 组内后续散文数字（如「见创世记生命读经第二篇」）：丢弃该条
+            kept.append(it)
+            prev_hi = it["e"]
+    out: List[dict] = []
+    for it in kept:
+        item = dict(it)
+        item["s"] = it["s"] + start
+        item["e"] = it["e"] + start
+        out.append(item)
+    return out
+
+
+def _supplement_missing_refs(parser, notes: Dict[int, tuple],
+                             spans_by_note: Dict[int, List[dict]],
+                             ctx) -> tuple:
+    """给正版漏识别的括号引用补可点区间。返回 (补充区间数, 涉及的注数)。"""
+    acronyms = _supplement_book_acronyms(parser)
+    added_spans = 0
+    added_notes = 0
+    for note_id, (b, ch, sec, raw) in notes.items():
+        text = raw.strip()
+        if not text:
+            continue
+        existing = list(spans_by_note.get(note_id) or [])
+        covered = [(int(it["s"]), int(it["e"])) for it in existing]
+        candidates: List[dict] = []
+        for m in _SUPP_PAREN_RE.finditer(text):
+            for item in _supplement_group_items(
+                parser, b, ch, sec, m.group(1), text, m.span(1)[0], acronyms, ctx
+            ):
+                targets = str(item.get("n") or "")
+                if targets and targets.count(";") + 1 > _SUPP_MAX_NOTE_TARGETS:
+                    item.pop("n", None)      # 目标过多（如「见利一～七注」139 条）退化为纯引经
+                if not item.get("r") and not item.get("x") and not item.get("n"):
+                    continue
+                lo, hi = item["s"], item["e"]
+                if any(lo < ce and cs < hi for cs, ce in covered):
+                    continue                 # 正版区间优先，补的区间不与它重叠
+                covered.append((lo, hi))
+                candidates.append(item)
+        if not candidates:
+            continue
+        merged = existing + candidates
+        merged.sort(key=lambda it: (int(it["s"]), int(it["e"])))
+        spans_by_note[note_id] = merged
+        added_spans += len(candidates)
+        added_notes += 1
+    return added_spans, added_notes
+
+
 def _preload_note_refs(
     conn: sqlite3.Connection,
     parser,
     region_ctx: Optional[dict] = None,
+    supplement: bool = True,
 ) -> Dict[int, List[dict]]:
     """预解析注解内可点的引经区间。
 
-    可点位置完全取自正版：footnote_link 表（由 import_apk_links.py 按正版
+    可点位置取自正版：footnote_link 表（由 import_apk_links.py 按正版
     FootNoteFragment 的坐标算法从 footnote_all_link_10 精确导入）。每个区间以
-    注解所属的 (书, 章, 节) 为上下文独立解析——正版区间之外的文字一律不可点，
-    一个区间只生成一个可点 span，点击列出其中全部经文和注解目标。
+    注解所属的 (书, 章, 节) 为上下文独立解析，一个区间只生成一个可点 span，
+    点击列出其中全部经文和注解目标。
+
+    正版自身漏识别的括号引用（如「（四四；）」「（王下二四～二五；）」）由
+    _supplement_missing_refs 补上；supplement=False 时与正版逐字一致。
 
     返回 { footnote._id: [ {s,e,r,x,n} ] }：
       s/e = 注文（去首尾空白后）内的字符区间（0-based，end 排他）
@@ -644,6 +806,11 @@ def _preload_note_refs(
         if item and start >= lead:
             item.update(s=start - lead, e=end - lead)
             out[int(note_id)].append(item)
+    if supplement:
+        added_spans, added_notes = _supplement_missing_refs(parser, notes, out, region_ctx)
+        if added_spans:
+            print(f"    补充引经区间：{added_spans} 个（{added_notes} 条注，"
+                  f"正版漏识别的括号引用）")
     return dict(out)
 
 
@@ -1764,7 +1931,8 @@ def export_parsing_shards(resource_dir: Path, out_dir: Path,
 
 # ──────────────────────── 导出：繁体恢复本全套分片 ─────────────────
 
-def export_hant_full_shards(out_dir: Path, resource_dir: Path) -> None:
+def export_hant_full_shards(out_dir: Path, resource_dir: Path,
+                            supplement_refs: bool = True) -> None:
     """从 zh_hant_rcv.db 导出繁体恢复本全套分片（含注解/串珠/引经区间），
     与主版本 zh-rcv 分片结构完全一致，输出到 bible/zh-hant-rcv/。
     另导出繁体书介/主题/纲目（-hant 后缀，前端暂未接线，备用）。"""
@@ -1790,7 +1958,9 @@ def export_hant_full_shards(out_dir: Path, resource_dir: Path) -> None:
             from ref_link_parser import RefParser
             ref_parser = RefParser.from_project_db(str(hant_db))
             region_ctx = build_region_context(conn)
-            refs_by_note_id = _preload_note_refs(conn, ref_parser, region_ctx)
+            refs_by_note_id = _preload_note_refs(
+                conn, ref_parser, region_ctx, supplement=supplement_refs,
+            )
             total_refs = sum(len(v) for v in refs_by_note_id.values())
             print(f"  繁体注解引经区间：{total_refs} 个（{len(refs_by_note_id)} 条注）")
         except Exception as exc:
@@ -1847,8 +2017,13 @@ def _file_mb(p: Path) -> float:
 
 # ──────────────────────── 主入口 ──────────────────────────────────
 
-def export_all(db_path: str | Path, output_dir: str | Path, normalize_xref: bool = False) -> None:
-    """完整导出流程：全局 JSON + 书卷名 + 分片 + 读经计划 + 多版本。"""
+def export_all(db_path: str | Path, output_dir: str | Path,
+               normalize_xref: bool = False,
+               supplement_refs: bool = True) -> None:
+    """完整导出流程：全局 JSON + 书卷名 + 分片 + 读经计划 + 多版本。
+
+    supplement_refs=True 时为正版漏识别的注解括号引用补可点区间
+    （见 _supplement_missing_refs）；False 时区间与正版逐字一致。"""
     db_path = Path(db_path)
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -1877,7 +2052,9 @@ def export_all(db_path: str | Path, output_dir: str | Path, normalize_xref: bool
             from ref_link_parser import RefParser  # 同目录模块
             ref_parser = RefParser.from_project_db(str(db_path))
             region_ctx = build_region_context(conn)
-            refs_by_note_id = _preload_note_refs(conn, ref_parser, region_ctx)
+            refs_by_note_id = _preload_note_refs(
+                conn, ref_parser, region_ctx, supplement=supplement_refs,
+            )
             total_refs = sum(len(v) for v in refs_by_note_id.values())
             print(f"  注解引经区间：{total_refs} 个（{len(refs_by_note_id)} 条注）")
         except Exception as exc:  # 解析器或表缺失都不应阻断导出
@@ -1928,7 +2105,8 @@ def export_all(db_path: str | Path, output_dir: str | Path, normalize_xref: bool
 
         # 5.5 繁体恢复本全套分片（含注解/串珠）
         print("导出繁体恢复本全套分片...")
-        export_hant_full_shards(output_dir, resource_dir)
+        export_hant_full_shards(output_dir, resource_dir,
+                                supplement_refs=supplement_refs)
 
         # 6. 版本元数据
         print("导出版本元数据...")
@@ -1998,13 +2176,17 @@ def parse_args() -> argparse.Namespace:
                    help="输出目录（默认 output/data）")
     p.add_argument("--normalize-xrefs", action="store_true",
                    help="启用串珠文本归一（启发式）")
+    p.add_argument("--no-supplement-refs", action="store_true",
+                   help="不补正版漏识别的注解括号引用（区间与正版逐字一致）")
     return p.parse_args()
 
 
 def main() -> None:
     args = parse_args()
     print(f"数据源：{args.sqlite_db}")
-    export_all(args.sqlite_db, args.out_dir, normalize_xref=args.normalize_xrefs)
+    export_all(args.sqlite_db, args.out_dir,
+               normalize_xref=args.normalize_xrefs,
+               supplement_refs=not args.no_supplement_refs)
 
 
 if __name__ == "__main__":
