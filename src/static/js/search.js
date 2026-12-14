@@ -602,8 +602,6 @@
           var loadedCount = Object.keys(self._bibleIndexLoaded).length;
           if (totalCount === 0 && loadedCount === 0) {
             self._countEl.textContent = '索引加载中，请稍后重试';
-          } else if (totalCount === 0) {
-            self._countEl.textContent = '未找到相关内容';
           } else {
             var countText = '共 ' + totalCount + ' 条结果';
             if (loadedCount > 0 && loadedCount < 66) {
@@ -685,6 +683,10 @@
       if (currentResults.length > 0) {
         self._renderFilterBar(currentResults);
         self._renderBibleResults(currentResults, terms, q, currentType);
+      } else {
+        // 无结果时也要重建过滤栏（书卷计数归 0），并给出空状态提示
+        self._renderFilterBar([]);
+        self._resultsEl.innerHTML = '<div class="cx-search-empty" style="padding:40px 20px;text-align:center">未找到相关内容</div>';
       }
     },
 
