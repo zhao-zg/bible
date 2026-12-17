@@ -269,6 +269,7 @@
     <script src="js/remote-config.js"></script>
     <script src="js/sponsor-schedule.js"></script>
     <script src="js/sponsor-core.js"></script>
+    <script src="js/usage-stats-core.js"></script>
     <script src="js/image-utils.js" defer></script>
     <script src="vendor/localforage.min.js"></script>
     <script src="js/dev-console.js" defer></script>
@@ -324,6 +325,7 @@
         './version.json','./app_config.json',
         './css/bible-theme.css',
         './js/i18n.js','./js/lang-pack.js','./js/app-update.js','./js/remote-config.js',
+        './js/usage-stats-core.js',
         './js/ref-detector.js','./js/router.js','./js/bible-renderer.js',
         './js/dev-console.js','./js/theme-toggle.js','./js/search.js','./js/speech.js',
         './js/scripture-popup.js','./js/image-utils.js',
@@ -895,6 +897,24 @@
             ));
             if(window.CXRouter)window.CXRouter.start();
         });
+    })();
+    </script>
+    <!-- 匿名使用统计：仅当构建/远程配置开启时上报；本地开发自动跳过 -->
+    <script>
+    (function(){
+        function startUsageStats(){
+            if(!window.CXUsage||typeof window.CXUsage.start!=='function')return;
+            try{
+                window.CXUsage.start({
+                    app:'bible',
+                    servers:window.CX_SERVERS,
+                    version:window.CX_APP_VERSION||'',
+                    root:window.CX_ROOT||'./'
+                });
+            }catch(e){}
+        }
+        if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',startUsageStats);
+        else startUsageStats();
     })();
     </script>
     <!-- 阅读进度条 JS -->

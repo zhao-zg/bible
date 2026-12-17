@@ -3932,6 +3932,9 @@ if (window.BK) window.BK._manualCheckActive = true;
 
     return race.then(function(data) {
       if (!data) return;
+      if (window.CXUsage && window.CXUsage.applyUsageStatsConfig) {
+        window.CXUsage.applyUsageStatsConfig(window.CX_SERVERS, data);
+      }
       var el = document.getElementById('cxSponsorMenuItem');
       var legacy = data.sponsor || {};
 
