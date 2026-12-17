@@ -266,7 +266,9 @@
     <!-- 构建注入 APP_VERSION（main.py 替换），供 pwaCache 无网络建桶 -->
     <script>/* CX_APP_VERSION_INJECT */</script>
     <!-- P1 优化：非首屏必须的脚本加 defer，减少渲染阻塞时间 -->
-    <script src="js/remote-config.js" defer></script>
+    <script src="js/remote-config.js"></script>
+    <script src="js/sponsor-schedule.js"></script>
+    <script src="js/sponsor-core.js"></script>
     <script src="js/image-utils.js" defer></script>
     <script src="vendor/localforage.min.js"></script>
     <script src="js/dev-console.js" defer></script>

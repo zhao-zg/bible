@@ -987,6 +987,7 @@
                     var fontSize = localStorage.getItem('globalFontSize');
                     var highlights = localStorage.getItem('cx_highlights');
                     var firstUse = localStorage.getItem('cx_first_use');
+                    var activeMs = localStorage.getItem('bible_active_ms');
                     for (var i = localStorage.length - 1; i >= 0; i--) {
                         var k = localStorage.key(i); if (k) localStorage.removeItem(k);
                     }
@@ -994,6 +995,7 @@
                     if (fontSize)   localStorage.setItem('globalFontSize', fontSize);
                     if (highlights) localStorage.setItem('cx_highlights', highlights);
                     if (firstUse)   localStorage.setItem('cx_first_use', firstUse);
+                    if (activeMs)   localStorage.setItem('bible_active_ms', activeMs);
                 } catch(ex) {}
                 Promise.all(steps).then(function() {
                     try{window.history.replaceState(null,'',window.location.pathname);}catch(e){}
@@ -1079,11 +1081,37 @@
         if (closeBtn) closeBtn.addEventListener('click', dlg.close);
     }
 
+    // ══ 顾念微工：累计前台使用时长 + 定时开放（通用逻辑见 sponsor-core.js，三端同一份）═════════════
+    window.CX = window.CX || {};
+    if (!window.CX.sponsor) {
+        window.CX.sponsor = window.CXSponsor.createSponsor({
+            servers: function() { return window.CX_SERVERS || {}; },
+            entryId: 'cxSponsorMenuItem',
+            entryDisplay: 'flex',
+            closeId: 'cxSponsorClose',
+            activeKey: 'bible_active_ms',
+            linkClass: 'cx-sponsor-link',
+            linksClass: 'cx-sponsor-links',
+            onOpen: function() { showSponsorDialog(); }
+        });
+        window.CX.activeTimeTracker = window.CX.sponsor.tracker;
+        window.CX.isSponsorOpen = function() { return window.CX.sponsor.isOpen(); };
+        window.CX.sponsorEntryVisible = function() { return window.CX.sponsor.entryVisible(); };
+        window.CX.evaluateSponsor = function() { window.CX.sponsor.evaluate(); };
+        window.CX.sponsor.start();
+    } else {
+        window.CX.evaluateSponsor();
+    }
+
     // ── 赞助对话框（远程获取二维码图片）──
     function showSponsorDialog() {
+        // 定时开放：非开放时段不弹窗（入口已隐藏，此处兜底直达调用）
+        if (window.CX.isSponsorOpen && !window.CX.isSponsorOpen()) return;
+
         var sponsorCfg = window.CX_SPONSOR || {};
-        var wxQr = sponsorCfg.wxQr || null;
-        var zfbQr = sponsorCfg.zfbQr || null;
+        var serverImages = (window.CX_SERVERS && window.CX_SERVERS.sponsorImages) || {};
+        var wxQr = sponsorCfg.wxQr || serverImages.wx || null;
+        var zfbQr = sponsorCfg.zfbQr || serverImages.zfb || null;
         var isDeferred = sponsorCfg._deferred;
 
         // 如果两个二维码都没有且非 deferred，降级显示文字
@@ -1114,13 +1142,19 @@
                 '  <div class="cx-sponsor-title">❤️ 顾念微工</div>',
                 '  <div class="cx-sponsor-desc">蒙福有余，可助这盏灯不灭 🌟</div>',
                 bodyHtml,
+                window.CX.sponsor.linksHtml(),
                 '</div>'
             ].join('\n')
         });
         if (!dlg) return;
 
         dlg.mask.addEventListener('click', function(e) {
-            if (e.target.id === 'cxSponsorClose') dlg.close();
+            if (e.target.id === 'cxSponsorClose') { dlg.close(); return; }
+            var a = e.target.closest ? e.target.closest('.cx-sponsor-link') : null;
+            if (a) {
+                e.preventDefault();
+                window.CX.sponsor.openLink(parseInt(a.getAttribute('data-idx'), 10));
+            }
         });
 
         // 切换标签逻辑

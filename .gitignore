@@ -37,3 +37,6 @@ theme-gray-white.png
 /__diff_temp.txt
 
 .workbuddy/
+
+# 构建时生成的 Cloudflare Pages 中间件（由 main.py 依 config.yaml 生成）
+functions/_middleware.js

@@ -36,11 +36,40 @@ remote_servers:
   ip_apis:
     - https://myip.ipip.net
     - https://ipinfo.io/json
-# 顾念微工（赞助/奉献）配置
-# enable: false 时不显示入口，前端不会获取二维码
-# qr_urls: 相对路径，运行时根据命中的 Cloudflare 节点动态拼接完整 URL
-sponsor:
-  enable: true
-  qr_urls:
-    wx: "/img/zanzhu/zanzhu-wx.png"
-    zfb: "/img/zanzhu/zanzhu-zfb.jpg"
+# 顾念微工（赞助/奉献）配置 —— 与 cx 项目保持同一套字段与语义
+# sponsor_enabled: false 时不发布二维码图片，前端自动隐藏顾念微工入口
+sponsor_enabled: false
+# 顾念微工入口显示条件：累计前台使用时长（分钟）达到后才显示，0 = 立即显示
+sponsor_show_minutes: 30
+# 顾念微工弹框底部快捷链接：同文字的多条只显示一条并随机选一条展示；点击时多链接竞速择优跳转，全部不可达时随机兜底打开一条
+sponsor_links:
+  - text: "软件维护合辑"
+    url: "https://apk.xzdjx.dpdns.org/"
+  - text: "软件维护合辑"
+    url: "https://apk.1189.dpdns.org/"
+  - text: "软件维护合辑"
+    url: "https://apk.zzgxxx.eu.org/"
+  - text: "软件维护合辑"
+    url: "https://apk.bxg.dpdns.org/"
+# 顾念微工二维码图片（站内相对路径，构建时复制到 output/ 并写入 remote-config.js）
+# 修改文件名后老版本客户端仍有旧路径当作图床地址，可防止被直接抓取
+sponsor_images:
+  wx: "/img/zanzhu/zanzhu-wx.png"
+  zfb: "/img/zanzhu/zanzhu-zfb.jpg"
+# 顾念微工定时开放（北京时间 UTC+8）
+# 只作用于「顾念微工」入口与赞助二维码图片，站点其它内容与检查更新接口不受影响
+# 该配置同时写入 remote-config.js 和 version.json；检查更新时以 version.json 为准，
+# 因此调整时间段只需重新部署站点，无需重新打包 APK
+sponsor_schedule:
+  # false = 不限制；true = 仅在允许的时间段/星期内显示入口、开放二维码
+  enabled: false
+  # 时区偏移（北京时间 = 8）
+  timezone_offset: 8
+  # 每天允许开放的起始小时（0-23）
+  allow_start: 1
+  # 每天允许开放的结束小时（0-24，不含该小时，24 表示到当天结束）
+  allow_end: 23
+  # 允许的星期（0=周日 … 6=周六）；空列表或删除此行 = 每天均可
+  allow_days: [0, 1, 2, 3, 4, 5, 6]
+  # 按天覆盖统一配置，优先级更高；start > end 表示跨零点窗口（如 {start: 22, end: 2}）
+  daily_schedule: {}

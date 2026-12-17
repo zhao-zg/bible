@@ -197,7 +197,7 @@ def generate_static_site(config, output_dir, app_version):
     copy_static_data(static_dir, output_dir)
 
     # 7. 复制圣经插图
-    copy_images(static_dir, output_dir)
+    copy_images(static_dir, output_dir, config)
 
     # 8. 生成 manifest.json（替换名称）
     generate_manifest(template_dir, output_dir)
@@ -218,7 +218,10 @@ def generate_static_site(config, output_dir, app_version):
     # 12. 创建 .nojekyll
     (output_dir / '.nojekyll').write_text('', encoding='utf-8')
 
-    # 13. 复制 Cloudflare Pages Functions（服务端伪装拦截）
+    # 13. 生成顾念微工定时开放中间件（须在 copy_functions 之前）
+    generate_sponsor_middleware(config)
+
+    # 14. 复制 Cloudflare Pages Functions（服务端伪装拦截 + 顾念微工中间件）
     copy_functions(output_dir)
 
 
@@ -373,7 +376,7 @@ def copy_vendor(static_dir, output_dir):
     print("✓ vendor 目录已复制")
 
 
-def copy_images(static_dir, output_dir):
+def copy_images(static_dir, output_dir, config=None):
     """复制并转换 9 张圣经插图到 output/img/（PNG → WebP）
 
     转换策略：
@@ -433,18 +436,25 @@ def copy_images(static_dir, output_dir):
 
     print(f"✓ 圣经插图已处理（{copied}/{len(required_images)}）")
 
-    # 复制赞助二维码图片到 output/img/zanzhu/（不进 APK、不缓存，仅部署到服务器供远程加载）
-    zanzhu_src = img_src / 'zanzhu'
-    if zanzhu_src.exists() and zanzhu_src.is_dir():
+    # 复制顾念微工二维码图片到 output/img/zanzhu/（按 config sponsor_images 白名单，
+    # 不进 APK、不缓存，仅部署到服务器供远程加载；sponsor_enabled=false 时不发布）
+    sponsor_cfg = get_sponsor_config(config) if config else None
+    if sponsor_cfg and sponsor_cfg['enabled']:
         zanzhu_dst = output_dir / 'img' / 'zanzhu'
         zanzhu_dst.mkdir(parents=True, exist_ok=True)
         zanzhu_count = 0
-        for f in zanzhu_src.iterdir():
-            if f.is_file() and not f.name.startswith('.'):
-                shutil.copy2(f, zanzhu_dst / f.name)
+        for url in (sponsor_cfg['images'] or {}).values():
+            if not url:
+                continue
+            name = str(url).rsplit('/', 1)[-1]
+            src = img_src / 'zanzhu' / name
+            if src.is_file():
+                shutil.copy2(src, zanzhu_dst / name)
                 zanzhu_count += 1
+            else:
+                print(f"⚠ 未找到顾念微工二维码图片: {src}")
         if zanzhu_count:
-            print(f"✓ 赞助二维码已复制（{zanzhu_count} 张，远程加载、不缓存）")
+            print(f"✓ 顾念微工二维码已复制（{zanzhu_count} 张，远程加载、不缓存）")
 
 
 def copy_static_data(static_dir, output_dir):
@@ -529,6 +539,58 @@ def copy_template_file(src, dst):
 
 # ──────────────────────── 阶段 3：版本与配置 ────────────────────────
 
+# 顾念微工：配置归一化 / 中间件生成的通用实现在项目根目录 sponsor_schedule.py（三端共用同一份源码）
+from sponsor_schedule import (
+    build_middleware_js,
+    normalize_sponsor_schedule as _normalize_sponsor_schedule,
+    sponsor_images_from_config,
+    sync_middleware,
+)
+
+
+def normalize_sponsor_schedule(config):
+    """归一化 sponsor_schedule（通用实现见 sponsor_schedule.py，三端同一份）"""
+    raw = config.get('sponsor_schedule') if isinstance(config, dict) else None
+    return _normalize_sponsor_schedule(raw)
+
+
+
+def get_sponsor_config(config):
+    """汇总顾念微工配置（enabled / 显示时长 / 链接 / 二维码 / 定时开放）"""
+    images = config.get('sponsor_images')
+    images = images if isinstance(images, dict) else {}
+    links = []
+    for item in (config.get('sponsor_links') or []):
+        if isinstance(item, dict) and item.get('text') and item.get('url'):
+            links.append({'text': str(item['text']), 'url': str(item['url'])})
+    try:
+        show_minutes = int(config.get('sponsor_show_minutes', 30) or 30)
+    except (TypeError, ValueError):
+        show_minutes = 30
+    return {
+        'enabled': bool(config.get('sponsor_enabled', False)),
+        'show_minutes': max(0, show_minutes),
+        'images': {'wx': str(images.get('wx') or ''), 'zfb': str(images.get('zfb') or '')},
+        'links': links,
+        'schedule': normalize_sponsor_schedule(config),
+    }
+
+
+def generate_sponsor_middleware(config):
+    """按 sponsor_schedule 生成 Cloudflare Pages 中间件，仅控制顾念微工二维码的定时开放。
+
+    生成 functions/_middleware.js（随后 copy_functions() 复制到 output/functions/）。
+    站点其它路径不受影响，网页伪装拦截仍由 functions/[[path]].js 负责。
+    """
+    return sync_middleware(
+        normalize_sponsor_schedule(config),
+        [str(ROOT_DIR / 'functions' / '_middleware.js')],
+        image_prefix='/img/zanzhu/',
+        image_names=sponsor_images_from_config(config),
+        sponsor_enabled=bool(config.get('sponsor_enabled', False)),
+    )
+
+
 def generate_version_and_config(config, output_dir):
     """生成 version.json、remote-config.js，复制 app_config.json"""
 
@@ -544,21 +606,22 @@ def generate_version_and_config(config, output_dir):
     tz_cn = timezone(timedelta(hours=8))
     now = datetime.now(tz_cn)
 
-    # sponsor 配置写入 version.json（运行时远程获取）
-    sponsor_config = config.get('sponsor')
+    # 顾念微工配置写入 version.json（检查更新时以它为准，可覆盖 remote-config.js 中的同名配置）
+    sponsor_cfg = get_sponsor_config(config)
     version_info = {
         'version': app_version,
         'build_time': now.strftime('%Y-%m-%dT%H:%M:%S+08:00'),
         'apk_version': app_version,
         'apk_file': f'bible-v{app_version}.apk',
+        'sponsor_enabled': sponsor_cfg['enabled'],
+        'sponsor_schedule': sponsor_cfg['schedule'],
+        # 兼容旧版本客户端：旧包只认 legacy sponsor 字段
+        'sponsor': {
+            'enable': sponsor_cfg['enabled'],
+            'wx_qr': (sponsor_cfg['images'] or {}).get('wx', ''),
+            'zfb_qr': (sponsor_cfg['images'] or {}).get('zfb', ''),
+        },
     }
-    # 写入 sponsor 字段（enable + 二维码URL），始终写入以便运行时判断
-    if sponsor_config is not None:
-        version_info['sponsor'] = {
-            'enable': sponsor_config.get('enable', False),
-            'wx_qr': sponsor_config.get('qr_urls', {}).get('wx', ''),
-            'zfb_qr': sponsor_config.get('qr_urls', {}).get('zfb', ''),
-        }
     version_path = output_dir / 'version.json'
     with open(version_path, 'w', encoding='utf-8') as f:
         json.dump(version_info, f, ensure_ascii=False, indent=2)
@@ -579,7 +642,7 @@ def generate_version_and_config(config, output_dir):
             'timeout_per_100kb': config.get('speedtest_timeout_per_100kb', 2),
             'fast_threshold': config.get('speedtest_fast_threshold', 500),
         }
-        generate_remote_config_js(remote_servers, output_dir, speedtest_cfg)
+        generate_remote_config_js(remote_servers, output_dir, speedtest_cfg, sponsor_cfg)
 
     # 测速配置清理（不写入 version_info）
     version_info.pop('speedtest_size', None)
@@ -592,7 +655,7 @@ def generate_version_and_config(config, output_dir):
         print("✓ app_config.json 已复制")
 
 
-def generate_remote_config_js(remote_servers, output_dir, speedtest_cfg=None):
+def generate_remote_config_js(remote_servers, output_dir, speedtest_cfg=None, sponsor_cfg=None):
     """从配置生成 remote-config.js（URL 以 base64 存储，运行时 atob() 解码）"""
     def b64(s):
         return base64.b64encode(s.encode()).decode()
@@ -616,9 +679,30 @@ def generate_remote_config_js(remote_servers, output_dir, speedtest_cfg=None):
         st_parts.append(f"fastThreshold:{speedtest_cfg['fast_threshold']}")
     st_js = 'speedtest:{' + ','.join(st_parts) + '}' if st_parts else ''
 
+    # 顾念微工配置（enabled / 入口显示时长 / 快捷链接 / 二维码 / 定时开放）
+    sponsor_js = ''
+    if sponsor_cfg:
+        imgs = sponsor_cfg.get('images') or {}
+        img_parts = [
+            "{0}:_d('{1}')".format(key, b64(imgs.get(key) or ''))
+            for key in ('wx', 'zfb') if imgs.get(key)
+        ]
+        link_parts = [
+            "{{text:_d('{0}'),url:_d('{1}')}}".format(b64(link['text']), b64(link['url']))
+            for link in (sponsor_cfg.get('links') or [])
+        ]
+        sched_js = json.dumps(sponsor_cfg.get('schedule') or {}, ensure_ascii=False, separators=(',', ':'))
+        sponsor_js = (
+            ',sponsorEnabled:' + ('true' if sponsor_cfg.get('enabled') else 'false')
+            + ',sponsorShowMinutes:' + str(int(sponsor_cfg.get('show_minutes') or 30))
+            + ',sponsorImages:{' + ','.join(img_parts) + '}'
+            + ',sponsorLinks:[' + ','.join(link_parts) + ']'
+            + ',sponsorSchedule:' + sched_js
+        )
+
     js = (
         "(function(){"
-        "function _d(s){return atob(s);}"
+        "function _d(s){try{var b=atob(s),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new TextDecoder('utf-8').decode(u);}catch(e){return '';}}"
         "window.CX_SERVERS={"
         f"cloudflare:{arr(cf)},"
         f"githubApi:_d('{b64(gh_api)}'),"
@@ -626,6 +710,7 @@ def generate_remote_config_js(remote_servers, output_dir, speedtest_cfg=None):
         f"push:{arr(push)},"
         f"ipApis:{arr(ip_apis)}"
         + (',' + st_js if st_js else '')
+        + sponsor_js
         + "};})();"
     )
 

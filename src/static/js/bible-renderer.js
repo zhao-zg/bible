@@ -3094,8 +3094,11 @@
       // 重建 HTML（条件项可能变化）
       panel.innerHTML = _buildMorePanelHTML();
       _bindMorePanelEvents(panel);
-      // sponsor 按钮：CX_SPONSOR 可能早于面板 DOM 就已设置，面板重建后需补刷 display
-      if (window.CX_SPONSOR && window.CX_SPONSOR.enable) {
+      // sponsor 按钮：CX_SPONSOR 可能早于面板 DOM 就已设置，面板重建后按
+      // 「开放时间窗 + 累计使用时长」重新判定显隐（与 cx 项目一致）
+      if (window.CX && window.CX.evaluateSponsor) {
+        window.CX.evaluateSponsor();
+      } else if (window.CX_SPONSOR && window.CX_SPONSOR.enable) {
         var sponsorEl = document.getElementById('cxSponsorMenuItem');
         if (sponsorEl) sponsorEl.style.display = 'flex';
       }
@@ -3928,22 +3931,38 @@ if (window.BK) window.BK._manualCheckActive = true;
     }
 
     return race.then(function(data) {
-      if (!data || !data.sponsor) return;
-      var s = data.sponsor;
+      if (!data) return;
       var el = document.getElementById('cxSponsorMenuItem');
-      if (s.enable) {
-        var baseUrl = data._baseUrl || '';
-        // 将相对路径拼接到命中服务器的基础 URL
-        var wxQr = s.wx_qr || '';
-        var zfbQr = s.zfb_qr || '';
-        if (wxQr && wxQr.charAt(0) === '/' && baseUrl) wxQr = baseUrl + wxQr;
-        if (zfbQr && zfbQr.charAt(0) === '/' && baseUrl) zfbQr = baseUrl + zfbQr;
-        window.CX_SPONSOR = { enable: true, wxQr: wxQr, zfbQr: zfbQr };
-        if (el) el.style.display = 'flex';
-      } else {
-        // 服务器返回 enable=false：隐藏顾念微工入口，清除本地配置
-        window.CX_SPONSOR = { enable: false };
-        if (el) el.style.display = 'none';
+      var legacy = data.sponsor || {};
+
+      // 服务器配置为准（检查更新下发的 version.json 覆盖构建时的 remote-config.js）
+      // enabled：新字段 sponsor_enabled 优先，回退旧包沿用的 legacy sponsor.enable
+      var enabled = (typeof data.sponsor_enabled === 'boolean')
+        ? data.sponsor_enabled
+        : !!legacy.enable;
+
+      // 二维码图片：version.json（远端可改）优先，回退 remote-config.js 中的打包配置
+      var bundled = (window.CX_SERVERS && window.CX_SERVERS.sponsorImages) || {};
+      var baseUrl = data._baseUrl || '';
+      var wxQr = legacy.wx_qr || bundled.wx || '';
+      var zfbQr = legacy.zfb_qr || bundled.zfb || '';
+      if (wxQr && wxQr.charAt(0) === '/' && baseUrl) wxQr = baseUrl + wxQr;
+      if (zfbQr && zfbQr.charAt(0) === '/' && baseUrl) zfbQr = baseUrl + zfbQr;
+
+      window.CX_SERVERS = window.CX_SERVERS || {};
+      window.CX_SERVERS.sponsorEnabled = enabled;
+      if (data.sponsor_schedule && typeof data.sponsor_schedule === 'object') {
+        window.CX_SERVERS.sponsorSchedule = data.sponsor_schedule;
+      }
+      window.CX_SPONSOR = enabled
+        ? { enable: true, wxQr: wxQr, zfbQr: zfbQr }
+        : { enable: false };
+
+      // 统一按「开放时间窗 + 累计使用时长」决定入口显隐
+      if (window.CX && window.CX.evaluateSponsor) {
+        window.CX.evaluateSponsor();
+      } else if (el) {
+        el.style.display = enabled ? 'flex' : 'none';
       }
     });
   }
@@ -3981,10 +4000,14 @@ if (window.BK) window.BK._manualCheckActive = true;
 
     // ── 远程获取 sponsor 配置（version.json 中）──
     if (window.BK && !window.BK.shouldAllowNetworkRequest('sponsor')) {
-      // 关闭自动更新时，默认显示赞助入口，点击时按需获取
+      // 关闭自动更新时，先按本地配置显隐，点击时再按需获取服务器配置
       window.CX_SPONSOR = { enable: true, wxQr: '', zfbQr: '', _deferred: true };
-      var _spEl = document.getElementById('cxSponsorMenuItem');
-      if (_spEl) _spEl.style.display = 'flex';
+      if (window.CX && window.CX.evaluateSponsor) {
+        window.CX.evaluateSponsor();
+      } else {
+        var _spEl = document.getElementById('cxSponsorMenuItem');
+        if (_spEl) _spEl.style.display = 'flex';
+      }
     } else {
       _fetchSponsorConfig();
     }
