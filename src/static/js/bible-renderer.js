@@ -3216,22 +3216,27 @@
         var outlineHtml = '';
         if (outlineData) {
           var chapters = Object.keys(outlineData).sort(function(a, b) { return parseInt(a) - parseInt(b); });
+          outlineHtml += '<div class="book-outline">';
           chapters.forEach(function(ch) {
-            outlineHtml += '<div style="margin-bottom:12px">';
-            outlineHtml += '<div style="font-weight:bold;font-size:0.9375rem;margin-bottom:6px;color:var(--text,#333)">' + esc(_tf('chapter_n', {n: ch})) + '</div>';
+            outlineHtml += '<div class="book-outline-chapter">';
+            outlineHtml += '<div class="book-outline-chapter-title">' + esc(_tf('chapter_n', {n: ch})) + '</div>';
             var items = outlineData[ch];
             if (Array.isArray(items)) {
               items.forEach(function(item) {
                 var title = (typeof item === 'string') ? item : (item.title || item.text || '');
                 var ref = (typeof item === 'object' && item.ref) ? item.ref : '';
-                outlineHtml += '<div style="padding:4px 0 4px calc(2em + 4px);font-size:0.875rem;color:var(--text-secondary,#555)">';
+                // level 1-6 分别对应大点、中点、小点及其子项，用于区分字号与缩进
+                var rawLevel = (typeof item === 'object' && item.level) ? item.level : 1;
+                var lvl = Math.max(1, Math.min(parseInt(rawLevel, 10) || 1, 6));
+                outlineHtml += '<div class="book-outline-item book-outline-level-' + lvl + '">';
                 outlineHtml += esc(title);
-                if (ref) outlineHtml += ' <span style="color:var(--text-muted,#999);font-size:0.778rem">(' + esc(ref) + ')</span>';
+                if (ref) outlineHtml += ' <span class="book-outline-ref">(' + esc(ref) + ')</span>';
                 outlineHtml += '</div>';
               });
             }
             outlineHtml += '</div>';
           });
+          outlineHtml += '</div>';
         }
         if (!outlineHtml) {
           outlineHtml = '<div style="padding:20px;text-align:center;color:var(--text-muted,#999)">' + esc(_t('no_data')) + '</div>';
