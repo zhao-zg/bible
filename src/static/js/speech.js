@@ -414,6 +414,11 @@
         playPauseBtn.setAttribute('aria-label', playing ? '暂停' : '播放');
         if (speechDialog) speechDialog.classList.toggle('cxs-playing', playing);
         updateMediaSessionState(playing);
+        try {
+          if (window.CXUsage && typeof window.CXUsage.setSpeechPlaying === 'function') {
+            window.CXUsage.setSpeechPlaying(!!(playing && useNativeTTS));
+          }
+        } catch (e) {}
       }
 
       function updateLoopButton() {

@@ -596,11 +596,20 @@ def _join_items(items: List[dict]) -> dict:
 # 都不可点。这里在正版区间之外，对括号组按「整段都是引用串」的同一语法
 # （region=True）再解析一遍，只补「书卷缩写开头」或「纯章号」的引用——
 # 散文里的数字（「三这数字」「一倍（十二、）二倍（二十四、）」）不算引经。
+# 另外，散文里不带括号的章范围（「乃是六～十一章神…」「就是十二～二二章
+# 神…」）正版区间表也漏标，按当前书卷上下文补成整章范围；单章号在散文中
+# 常是数量说法（「末后十四章」），不做无差别补充。
 _SUPP_MAX_NOTE_TARGETS = 60          # 注指针目标过多时只保留引经、不挂「注」
 _CN_NUMERALS = "〇○零一二三四五六七八九十百"
 _SUPP_PAREN_RE = re.compile(r"[（(]([^（()）]{1,80})[）)]")
 _SUPP_BARE_CHAPTER_RE = re.compile(
     rf"^[{_CN_NUMERALS}]+(?:[～~\-—][{_CN_NUMERALS}]+)?(?:章)?$"
+)
+# 散文里不带括号的章范围（「乃是六～十一章」「就是十二～二二章」）：
+# 只认带「章」后缀的范围式，且要求解析结果是整章范围；单章号在散文里
+# 常是「头二章」「末后十四章」这类数量说法，不做无差别补充。
+_SUPP_BARE_CHAPTER_RANGE_RE = re.compile(
+    rf"[{_CN_NUMERALS}]+(?:\s*[～~\-—－至到]\s*[{_CN_NUMERALS}]+)+\s*章"
 )
 # 「参十八。」「见十六，」（繁体为「參/見」）：参/见 + 裸章号（可带章范围）
 _SUPP_SEE_CHAPTER_RE = re.compile(
@@ -713,7 +722,7 @@ def _supplement_group_items(parser, book: int, chapter: int, verse: int,
 def _supplement_missing_refs(parser, notes: Dict[int, tuple],
                              spans_by_note: Dict[int, List[dict]],
                              ctx) -> tuple:
-    """给正版漏识别的括号引用补可点区间。返回 (补充区间数, 涉及的注数)。"""
+    """给正版漏识别的括号引用与裸章范围补可点区间。返回 (补充区间数, 涉及的注数)。"""
     acronyms = _supplement_book_acronyms(parser)
     added_spans = 0
     added_notes = 0
@@ -738,6 +747,45 @@ def _supplement_missing_refs(parser, notes: Dict[int, tuple],
                     continue                 # 正版区间优先，补的区间不与它重叠
                 covered.append((lo, hi))
                 candidates.append(item)
+        # 非括号的裸章范围。这类引用常出现在散文中（如「乃是六～十一章神
+        # 对地所执行…」「就是十二～二二章神…」），正版区间和括号组规则
+        # 都覆盖不到。只接受整章范围，并要求匹配位置不被书卷名/缩写引导，
+        # 避免把「马太五至七章」里的「五至七」按上下文当成另卷引用。
+        for m in _SUPP_BARE_CHAPTER_RANGE_RE.finditer(text):
+            lo, hi = m.span()
+            if any(lo < ce and cs < hi for cs, ce in covered):
+                continue
+            before = text[max(0, lo - 12):lo]
+            if any(before.endswith(acr) for acr in acronyms):
+                continue
+            if any(before.endswith(book[0]) for book in parser.books.values()
+                   if book and book[0]):
+                continue
+            # 附近刚提到另一卷书（「约翰福音，特别在十四至十六章」）时，
+            # 裸章范围指那卷书，不能按当前注的上下文书补链。
+            near_before = text[max(0, lo - 25):lo]
+            if any(idx != b and book and book[0] and book[0] in near_before
+                   for idx, book in parser.books.items()):
+                continue
+            token = m.group(0).strip()
+            core = token.rstrip("章").rstrip()
+            if not core:
+                continue
+            if (lo > 0 and text[lo - 1] in _SUPP_RATIO_CHARS) \
+                    or (hi < len(text) and text[hi] in _SUPP_RATIO_CHARS):
+                continue
+            items = resolve_region(parser, b, ch, sec, core, ctx)
+            if len(items) != 1 or not _supplement_chapter_only(items):
+                continue
+            item = dict(items[0])
+            if int(item["s"]) != 0 or int(item["e"]) != len(core):
+                continue
+            if not (item.get("r") or item.get("x")):
+                continue
+            item["s"] = lo
+            item["e"] = lo + len(token)      # 连同「章」一起可点
+            covered.append((lo, lo + len(token)))
+            candidates.append(item)
         if not candidates:
             continue
         merged = existing + candidates
@@ -761,8 +809,9 @@ def _preload_note_refs(
     注解所属的 (书, 章, 节) 为上下文独立解析，一个区间只生成一个可点 span，
     点击列出其中全部经文和注解目标。
 
-    正版自身漏识别的括号引用（如「（四四；）」「（王下二四～二五；）」）由
-    _supplement_missing_refs 补上；supplement=False 时与正版逐字一致。
+    正版自身漏识别的引用（如「（四四；）」「（王下二四～二五；）」、散文中
+    的「六～十一章」）由 _supplement_missing_refs 补上；supplement=False
+    时与正版逐字一致。
 
     返回 { footnote._id: [ {s,e,r,x,n} ] }：
       s/e = 注文（去首尾空白后）内的字符区间（0-based，end 排他）
@@ -810,7 +859,7 @@ def _preload_note_refs(
         added_spans, added_notes = _supplement_missing_refs(parser, notes, out, region_ctx)
         if added_spans:
             print(f"    补充引经区间：{added_spans} 个（{added_notes} 条注，"
-                  f"正版漏识别的括号引用）")
+                  f"正版漏识别的括号/裸章范围引用）")
     return dict(out)
 
 

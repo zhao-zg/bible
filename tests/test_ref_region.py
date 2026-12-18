@@ -201,6 +201,17 @@ class SupplementTest(_Base):
         self.assertIn(("七三", "诗73:0", ""), self.items(19, 131, 2))   # 「参七三。」
         self.assertIn(("三章", "赛3:0", ""), self.items(23, 4, 1))      # 「（三章）」
 
+    def test_bare_chapter_ranges_in_prose(self):
+        # 启11:19 注1：「乃是六～十一章神对地所执行…」「乃是十二～二二章神…」
+        it = self.items(66, 11, 19)
+        self.assertIn(("六～十一章", "启6-启11", ""), it)
+        self.assertIn(("十二～二二章", "启12-启22", ""), it)
+
+    def test_bare_range_after_other_book_name_is_not_linked(self):
+        # 太28:19 注1「约翰福音，特别在十四至十六章」不是马太14～16
+        refs = {r for _t, r, _n in self.items(40, 28, 19)}
+        self.assertNotIn("太14-太16", refs)
+
     def test_ratio_groups_stay_unlinked(self):
         # 民7:10「一倍（十二、）二倍（二十四、）」是倍数表达，不是章号引用
         refs = {r for _t, r, _n in self.items(4, 7, 10)}
@@ -215,7 +226,7 @@ class SupplementTest(_Base):
             coords = {(it["s"], it["e"]) for it in items}
             for s, e in regions.get(nid, []):
                 self.assertIn((s, e), coords, "注 %d 的正版区间 %r 被改写" % (nid, (s, e)))
-        self.assertEqual(sum(len(v) for v in self.spans.values()), 20395 + 182)
+        self.assertEqual(sum(len(v) for v in self.spans.values()), 20395 + 284)
 
 
 class TraditionalTest(_Base):
@@ -238,6 +249,12 @@ class TraditionalTest(_Base):
         # 繁体注文用「參/見」：利25:9「參十六，」、賽4:1「（三章）」
         self.assertIn(("十六", "利16:0", ""), self.items(3, 25, 9))
         self.assertIn(("三章", "賽3:0", ""), self.items(23, 4, 1))
+
+    def test_supplement_handles_traditional_bare_chapter_ranges(self):
+        # 啟11:19 注1：「乃是六～十一章神…」「乃是十二～二二章神…」
+        it = self.items(66, 11, 19)
+        self.assertIn(("六～十一章", "啟6-啟11", ""), it)
+        self.assertIn(("十二～二二章", "啟12-啟22", ""), it)
 
     def test_traditional_grammar_words(self):
         self.assertEqual(self.resolve(9, 21, 13, "詩三四標題"), [("詩三四標題", "19,34", "")])
