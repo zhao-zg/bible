@@ -2044,8 +2044,7 @@ body.cx-reading-plan-page .toolbar-scripture-icon {
 }
 .book-outline-level-1 {
     margin-top: 4px;
-    padding: 8px 0 4px 12px;
-    border-left: 3px solid var(--brand, #8B5E3C);
+    padding: 4px 0;
     font-size: 1rem;
     font-weight: 700;
     color: var(--text, #333);
