@@ -508,6 +508,7 @@
         var LS_VERSION = 'cx_pwa_version';
         var LS_BUCKET = 'cx_pwa_bucket';   // 记录当前数据桶名
         var root = './';
+        var STAGING_CACHE_PREFIX = 'cx-data-stage-';
         var activeCacheUrl = new URL('./.cx-active-cache', window.location.href).href;
 
         function dataCacheName(ver){ return 'cx-data-' + ver; }
@@ -566,6 +567,54 @@
                         return k.indexOf('cx-data-') === 0 && k !== currentBucket;
                     }).map(function(k){ return caches.delete(k); })
                 );
+            }).catch(function(){});
+        }
+
+        // 数据桶名称 → 版本号（cx-data-<ver> / cx-data-stage-<ver>-<ts>-<rand>）
+        function bucketVersion(k){
+            var s = String(k || '').slice('cx-data-'.length);
+            if(s.indexOf('stage-') === 0){
+                s = s.slice(6);
+                var cut = s.indexOf('-');
+                if(cut !== -1) s = s.slice(0, cut);
+            }
+            return s.replace(/^v/, '');
+        }
+
+        // 启动自愈：清理历史遗留的旧版数据桶（cx-data-* 孤儿桶）
+        // 为什么必须清：install 成功后原先只删 LS_BUCKET 记录的上一版桶，异常中断
+        //（写标记后未删旧桶）/本地存储被清过等会留下更早创建的孤儿桶；SW 查缓存时
+        // 若当前桶未命中会回退到其它桶（旧版按创建顺序，孤儿桶更早会优先命中并一直
+        // 遮蔽新版本资源，表现为「升级成功、检查更新显示已是最新，界面还是老样子」）。
+        // 保护规则：不删 LS_BUCKET / 本地版本对应的当前桶与 cx-active 标记指向的活跃桶；
+        // 不删版本号高于本地版本的桶（可能是另一标签页正在写入的更新桶）；
+        // staging 暂存桶只删 24 小时前的残留，避免误删正在进行的安装。
+        function sweepStaleBuckets(){
+            if(!('caches' in window)) return Promise.resolve();
+            var local = getLocalVersion();
+            var cur = null;
+            try { cur = localStorage.getItem(LS_BUCKET) || null; } catch(e) {}
+            var curFromVer = local ? dataCacheName(local) : null;
+            if(!cur && !curFromVer) return Promise.resolve();
+            var localClean = (local || '').replace(/^v/, '');
+            return caches.open('cx-active').then(function(marker){
+                return marker.match(activeCacheUrl).then(function(r){ return r ? r.text() : ''; }, function(){ return ''; });
+            }).catch(function(){ return ''; }).then(function(activeName){
+                return caches.keys().then(function(keys){
+                    return Promise.all(keys.filter(function(k){
+                        if(k.indexOf('cx-data-') !== 0) return false;
+                        if(k === cur || k === curFromVer || k === activeName) return false;
+                        var v = bucketVersion(k);
+                        if(localClean && /^\d+(\.\d+)*$/.test(v) && _compareVer(v, localClean) > 0) return false;
+                        if(k.indexOf(STAGING_CACHE_PREFIX) === 0){
+                            // 暂存桶只清 24h 前残留（无法解析时间戳时保留，避免误删在途安装）
+                            var m = /-(\d{10,})-[^-]+$/.exec(k);
+                            var ts = m ? parseInt(m[1], 10) : 0;
+                            if(!ts || (Date.now() - ts) < 24 * 3600 * 1000) return false;
+                        }
+                        return true;
+                    }).map(function(k){ return caches.delete(k).catch(function(){}); }));
+                });
             }).catch(function(){});
         }
 
@@ -644,13 +693,10 @@
                             throw err;
                         });
                     }).then(function(){
-                        if(oldBucket && oldBucket !== newBucket) {
-                            return caches.delete(oldBucket).then(function(){ return res; }, function(err){
-                                console.error('[PWA 缓存] 清理旧缓存失败', err);
-                                return res;
-                            });
-                        }
-                        return res;
+                        // 清理所有其它数据桶（不只删 LS_BUCKET 记录的上一版：异常中断/
+                        // 本地存储被清过后可能残留更早的孤儿桶，孤儿桶创建更早会在 SW
+                        // 回退查找中优先命中并遮蔽新版本资源）
+                        return deleteOldBuckets(newBucket).then(function(){ return res; });
                     });
                 });
             });
@@ -662,6 +708,8 @@
         function checkOnStartup(){
             var isPwa = CX_ENV.isStandalone && !CX_ENV.isCapacitorApp && ('caches' in window);
             if(!isPwa) return;
+            // 启动自愈：先清掉遗留的旧版数据桶孤儿，避免旧桶持续遮蔽当前版本资源
+            sweepStaleBuckets();
             // bible 特有：网络门控
             if(!BK.shouldAllowNetworkRequest('first-install')){
                 console.log('[启动] 自动检查更新已关闭，跳过 PWA version.json 检查');
@@ -717,10 +765,17 @@
             setLocalVersion: setLocalVersion,
             fetchRemoteVersion: fetchRemoteVersion,
             deleteOldBuckets: deleteOldBuckets,
+            sweepStaleBuckets: sweepStaleBuckets,
             dataCacheName: dataCacheName,
             buildUrlList: buildUrlList
         };
     })();
+
+    // 启动自愈：清理历史遗留的旧版数据桶（延迟执行，避免与启动渲染争资源）
+    // checkOnStartup 内也会清一次，幂等；这里覆盖 APK / 非 standalone 场景
+    setTimeout(function(){
+        try { if (window.CX && window.CX.pwaCache && window.CX.pwaCache.sweepStaleBuckets) window.CX.pwaCache.sweepStaleBuckets(); } catch(e) {}
+    }, 1200);
 
     function showMandatoryInstallDialog(targetVersion){
         if(document.getElementById('cxInstallMask'))return;

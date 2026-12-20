@@ -100,20 +100,75 @@ async function activeCacheName() {
   return activeName && await caches.has(activeName) ? activeName : null;
 }
 
+// 数据桶名称 → 版本号（cx-data-<ver> / cx-data-stage-<ver>-<ts>-<rand>）
+function _bucketVersion(name) {
+  let s = String(name || '').slice(DATA_CACHE_PREFIX.length);
+  if (s.indexOf('stage-') === 0) {
+    s = s.slice(6);
+    const cut = s.indexOf('-');
+    if (cut !== -1) s = s.slice(0, cut);
+  }
+  return s.replace(/^v/, '');
+}
+
+// 版本号从高到低排序（无法解析时返回 0，维持原顺序）
+function _compareBucketVersion(a, b) {
+  const pa = _bucketVersion(a).split('.').map(Number);
+  const pb = _bucketVersion(b).split('.').map(Number);
+  if (pa.some(isNaN) || pb.some(isNaN)) return 0;
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d !== 0) return d > 0 ? -1 : 1;
+  }
+  return 0;
+}
+
+// 缓存查找顺序：活跃桶（cx-active 标记）→ 当前版本数据桶 → 固定壳层桶 cx-main →
+// 其余数据桶按版本号从高到低。绝不能按缓存桶创建顺序（caches.match）：异常中断 /
+// 本地存储被清空后残留的旧 cx-data-* 孤儿桶创建更早，会一直优先命中并把新版本的
+// index.html / JS 遮蔽掉——表现为「升级成功、检查更新显示已是最新，界面还是老样子」。
 async function matchCached(request, normalizedUrl) {
+  const tried = {};
+  async function tryKey(key) {
+    if (!key || tried[key]) return null;
+    tried[key] = true;
+    try {
+      const cache = await caches.open(key);
+      return (await cache.match(request)) || (await cache.match(normalizedUrl)) || null;
+    } catch (e) { return null; }
+  }
   const activeName = await activeCacheName();
   if (activeName) {
-    const active = await caches.open(activeName);
-    const response = await active.match(request) || await active.match(normalizedUrl);
-    if (response) return response;
+    const hit = await tryKey(activeName);
+    if (hit) return hit;
   }
-  const keys = await caches.keys();
-  for (const key of keys) {
-    if (key === ACTIVE_CACHE || key === activeName || key.startsWith(STAGING_CACHE_PREFIX)) continue;
-    const cache = await caches.open(key);
-    const response = await cache.match(request) || await cache.match(normalizedUrl);
-    if (response) return response;
+  let keys = [];
+  try { keys = await caches.keys(); } catch (e) { return undefined; }
+  // 无 active 标记的旧版迁移过渡期：当前构建版本对应的数据桶
+  const currentBucket = DATA_CACHE_PREFIX + APP_VERSION;
+  if (keys.indexOf(currentBucket) !== -1) {
+    const hit = await tryKey(currentBucket);
+    if (hit) return hit;
   }
+  // 固定名壳层/运行时桶
+  if (keys.indexOf(CACHE_NAME) !== -1) {
+    const hit = await tryKey(CACHE_NAME);
+    if (hit) return hit;
+  }
+  // 其余桶：跳过标记桶与暂存桶；数据桶优先并按版本号从高到低，其余维持原顺序兜底
+  const rest = keys.filter(k => k !== ACTIVE_CACHE && !tried[k]
+    && k.indexOf(STAGING_CACHE_PREFIX) !== 0);
+  rest.sort((a, b) => {
+    const ad = a.indexOf(DATA_CACHE_PREFIX) === 0 ? 0 : 1;
+    const bd = b.indexOf(DATA_CACHE_PREFIX) === 0 ? 0 : 1;
+    if (ad !== bd) return ad - bd;
+    return ad === 0 ? _compareBucketVersion(a, b) : 0;
+  });
+  for (const key of rest) {
+    const hit = await tryKey(key);
+    if (hit) return hit;
+  }
+  return undefined;
 }
 
 // packs 路径已废弃
