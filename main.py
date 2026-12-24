@@ -81,6 +81,18 @@ def main():
     print("\n📋 阶段 3：版本与配置...")
     generate_version_and_config(config, output_dir)
 
+    # 阶段 4：热更启动壳（output-boot/ 与 PWA 引导根 output/app/）
+    try:
+        from scripts.build_boot_shell import build_boot_shell
+        boot_result = build_boot_shell(
+            str(ROOT_DIR), 'bible', str(ROOT_DIR / 'output-boot'),
+            root=str(output_dir), web_out=str(output_dir / 'app'),
+        )
+        print(f"✓ 启动壳已生成: shell={boot_result['shellVersion']} data={boot_result['dataVersion']}")
+    except Exception as e:
+        print(f"✗ 启动壳生成失败: {e}")
+        raise
+
     elapsed = time.time() - start_time
     print(f"\n{'=' * 60}")
     print(f"✅ 构建完成！耗时 {elapsed:.1f} 秒")
@@ -322,22 +334,28 @@ def copy_js(static_dir, output_dir):
 
     copied = 0
     saved_bytes = 0
-    for f in js_src.iterdir():
+    for f in sorted(js_src.rglob('*')):
         if not f.is_file():
             continue
+        rel = f.relative_to(js_src)
+        # vendor/ 由 copy_vendor 单独复制到根 vendor/，避免重复
+        if rel.parts and rel.parts[0] == 'vendor':
+            continue
+        dst = js_dst / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
         orig_size = f.stat().st_size
         if has_jsmin:
             try:
                 code = f.read_text(encoding='utf-8')
                 minified = rjsmin.jsmin(code)
-                (js_dst / f.name).write_text(minified, encoding='utf-8')
+                dst.write_text(minified, encoding='utf-8')
                 new_size = len(minified.encode('utf-8'))
                 saved_bytes += orig_size - new_size
             except Exception as e:
                 print(f"  ⚠ JS 压缩失败 {f.name}: {e}，回退到直接复制")
-                shutil.copy2(f, js_dst / f.name)
+                shutil.copy2(f, dst)
         else:
-            shutil.copy2(f, js_dst / f.name)
+            shutil.copy2(f, dst)
         copied += 1
 
     if has_jsmin and copied:
