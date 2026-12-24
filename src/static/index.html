@@ -638,6 +638,10 @@
         // 版本号优先级：参数 version > 构建注入 CX_APP_VERSION > fetchRemoteVersion > 本地版本 > '0.0.0'
         // 全量成功后才切换标记；中途断网/失败则旧桶完好不动。
         function install(mode, onProgress, version) {
+            // 热更容器内由 ContentUpdate 管理内容，旧 PWA 全量缓存不再参与
+            if (window.__CX_HOT_CONTAINER__) {
+                return Promise.resolve({ ok: 0, total: 0, failed: 0, skipped: true, hot: true });
+            }
             // 1. 确定版本号
             var verP;
             if (version) {
@@ -706,6 +710,7 @@
         // 首次安装自动弹进度框；有新版本时像 APK 一样只弹 toast，由用户自主选择是否更新
         // 受"自动检查更新"开关控制：关闭时不在启动时发起网络请求（首次安装除外）
         function checkOnStartup(){
+            if (window.__CX_HOT_CONTAINER__) return;
             var isPwa = CX_ENV.isStandalone && !CX_ENV.isCapacitorApp && ('caches' in window);
             if(!isPwa) return;
             // 启动自愈：先清掉遗留的旧版数据桶孤儿，避免旧桶持续遮蔽当前版本资源
@@ -834,7 +839,7 @@
     }
 
     // 注册 Service Worker（非 Capacitor 原生环境）
-    if('serviceWorker' in navigator){
+    if('serviceWorker' in navigator && !window.__CX_HOT_CONTAINER__){
         var _isNativeApp=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
         if(_isNativeApp){
             // Capacitor WebView 不支持 SW，跳过注册
