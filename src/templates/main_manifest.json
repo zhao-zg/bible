@@ -1,9 +1,9 @@
-﻿{
+{
   "name": "圣经",
   "short_name": "圣经",
   "description": "多语言圣经阅读 - 含注解和串珠",
-  "start_url": "./",
-  "scope": "./",
+  "start_url": "./app/",
+  "scope": "./app/",
   "display": "standalone",
   "background_color": "#FFFFFF",
   "theme_color": "#F6F3EB",

@@ -177,6 +177,10 @@ self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
 
   const request = event.request;
+  // PWA 引导壳部署在 /app/（引导 SW scope），业务 SW 不得拦截
+  try {
+    if (/(^|\/)app(\/|$)/.test(new URL(request.url).pathname)) return;
+  } catch (e) {}
   const normalizedUrl = normalizeUrl(request.url);
 
   // 安装/更新与版本检测等页面侧显式标记 no-cache 或 no-store 的请求直接放行，
