@@ -19,7 +19,7 @@ npm run android:build        # 构建 + 同步 + Gradle 打包
 # Capacitor 同步
 npm run cap:sync             # 将 output/ 复制到 Android assets
 
-# 版本发布：先 python scripts/bump_version.py apk（热更维护用 hot），再 release.bat（校验当前版本并打 tag）
+# 版本发布：先 python scripts/bump_version.py hot|apk，再 release.bat（按版本号自动判定热更/包更：热更仅推送分支，包更打 tag）
 python scripts/bump_version.py apk
 release.bat
 ```
