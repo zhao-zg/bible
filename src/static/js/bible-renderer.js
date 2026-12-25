@@ -3156,6 +3156,11 @@
           if (on) localStorage.setItem('cx_auto_check_update', '1');
           else localStorage.removeItem('cx_auto_check_update');
         } catch(e) {}
+        try {
+          if (window.CXHotUpdate && typeof window.CXHotUpdate.applyAutoCheckSetting === 'function') {
+            window.CXHotUpdate.applyAutoCheckSetting();
+          }
+        } catch(e) {}
       });
     }
     // 开发者模式 toggle
