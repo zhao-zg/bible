@@ -64,6 +64,11 @@ jobs:
           npx cap sync android
           # APK 瘦身：移除未内置译本与 parsing（运行时在线拉取），标记 bundled 版本
           python prune_apk_data.py
+          # prune_apk_data 会改写 bible-versions.json 并移除部分译本，
+          # 必须在 assets 上按最终内容重建热更清单，否则清单哈希与 APK 不一致
+          python scripts/build_hot_release.py --app bible --output android/app/src/main/assets/public
+          python scripts/build_hot_release.py --app bible --prune-apk --output android/app/src/main/assets/public
+          python scripts/build_hot_release.py --app bible --verify --output android/app/src/main/assets/public
           python copy_android_icons.py
           # Register NativeTTS custom plugin (not in npm, must inject after cap sync)
           node -e "
