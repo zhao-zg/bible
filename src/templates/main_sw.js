@@ -14,6 +14,27 @@ const STAGING_CACHE_PREFIX = 'cx-data-stage-';
 const ACTIVE_CACHE = 'cx-active';
 const ACTIVE_CACHE_URL = new URL('./.cx-active-cache', self.registration.scope).href;
 const APP_VERSION = '{{APP_VERSION}}';
+// 统一热更（v3）：页面把活动热更版本写进 hot-meta 桶，SW 优先从 hot-<app>-<version> 桶响应
+const HOT_META_CACHE = 'hot-meta';
+const HOT_META_KEY = 'https://hot.local/meta';
+let _hotMetaCache = null;
+let _hotMetaLoadedAt = 0;
+
+async function readHotMeta(force) {
+  if (!force && _hotMetaCache && (Date.now() - _hotMetaLoadedAt) < 2000) return _hotMetaCache;
+  try {
+    const cache = await caches.open(HOT_META_CACHE);
+    const res = await cache.match(HOT_META_KEY);
+    _hotMetaCache = res ? await res.json() : null;
+  } catch (e) { _hotMetaCache = null; }
+  _hotMetaLoadedAt = Date.now();
+  return _hotMetaCache;
+}
+
+function activeHotCacheFromMeta(meta) {
+  if (meta && meta.app && meta.activeVersion) return 'hot-' + meta.app + '-' + meta.activeVersion;
+  return '';
+}
 
 const CONFIG = {
   TIMEOUT: 5000,
@@ -127,7 +148,7 @@ function _compareBucketVersion(a, b) {
 // 其余数据桶按版本号从高到低。绝不能按缓存桶创建顺序（caches.match）：异常中断 /
 // 本地存储被清空后残留的旧 cx-data-* 孤儿桶创建更早，会一直优先命中并把新版本的
 // index.html / JS 遮蔽掉——表现为「升级成功、检查更新显示已是最新，界面还是老样子」。
-async function matchCached(request, normalizedUrl) {
+async function matchCached(request, normalizedUrl, hotCache) {
   const tried = {};
   async function tryKey(key) {
     if (!key || tried[key]) return null;
@@ -136,6 +157,11 @@ async function matchCached(request, normalizedUrl) {
       const cache = await caches.open(key);
       return (await cache.match(request)) || (await cache.match(normalizedUrl)) || null;
     } catch (e) { return null; }
+  }
+  // 统一热更（v3）：活动热更桶优先于一切旧数据桶/壳层桶
+  if (hotCache) {
+    const hit = await tryKey(hotCache);
+    if (hit) return hit;
   }
   const activeName = await activeCacheName();
   if (activeName) {
@@ -177,11 +203,16 @@ self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
 
   const request = event.request;
+  // 热更发布文件（release/manifest/files）始终走网络，不缓存
+  try {
+    if (new URL(request.url).pathname.indexOf('/hot/') !== -1) return;
+  } catch (e) {}
   // PWA 引导壳部署在 /app/（引导 SW scope），业务 SW 不得拦截
   try {
     if (/(^|\/)app(\/|$)/.test(new URL(request.url).pathname)) return;
   } catch (e) {}
   const normalizedUrl = normalizeUrl(request.url);
+  let _hotCacheForFallback = '';
 
   // 安装/更新与版本检测等页面侧显式标记 no-cache 或 no-store 的请求直接放行，
   // 由页面侧 cache.put 自行管理缓存；SW 不介入、不缓存兜底。
@@ -202,7 +233,9 @@ self.addEventListener('fetch', event => {
   // 经文数据写入 CACHE_NAME（固定名 cx-main），由 SW cache.put 覆盖更新
   if (isBibleData(request.url)) {
     event.respondWith((async () => {
-      const cached = await matchCached(request, normalizedUrl);
+      const hotMeta = await readHotMeta();
+      const hotCache = activeHotCacheFromMeta(hotMeta);
+      const cached = await matchCached(request, normalizedUrl, hotCache);
       if (cached) return cached;
       try {
         const controller = new AbortController();
@@ -226,8 +259,11 @@ self.addEventListener('fetch', event => {
   }
 
   const responsePromise = (async () => {
+    const hotMeta = await readHotMeta();
+    const hotCache = activeHotCacheFromMeta(hotMeta);
+    _hotCacheForFallback = hotCache;
     // 1. 缓存优先 (尝试原始 URL 和规范化 URL)
-    const cached = await matchCached(request, normalizedUrl);
+    const cached = await matchCached(request, normalizedUrl, hotCache);
     if (cached) return cached;
 
     // 2. 缓存未命中 → 从网络取并写缓存
@@ -255,7 +291,7 @@ self.addEventListener('fetch', event => {
   event.respondWith(responsePromise.catch(async err => {
     if (request.mode === 'navigate') {
       // 先尝试缓存的 index.html（SPA fallback），避免直接返回离线空壳
-      return await matchCached(new URL('./', self.registration.scope).href, normalizedUrl)
+      return await matchCached(new URL('./', self.registration.scope).href, normalizedUrl, _hotCacheForFallback)
         || new Response(getOfflineHTML(), {
           headers: { 'Content-Type': 'text/html; charset=utf-8' }
         });
@@ -276,6 +312,11 @@ self.addEventListener('message', event => {
   if (!event.data) return;
 
   if (event.data.type === 'SKIP_WAITING') self.skipWaiting();
+
+  if (event.data.type === 'HOT_META_CHANGED') {
+    _hotMetaCache = null;
+    _hotMetaLoadedAt = 0;
+  }
 
   if (event.data.type === 'CLEAR_ALL_CACHES') {
     event.waitUntil(

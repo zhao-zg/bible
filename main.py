@@ -73,6 +73,7 @@ def main():
 
     # 阶段 2.5：注入 APP_VERSION 到 index.html
     inject_app_version(output_dir, app_version)
+    inject_hot_config(output_dir, app_version)
 
     # 阶段 2.6：多版本数据已直接保留在 bible/{lang}/ 目录中，无需 ZIP 打包
     # （APK/PWA 直接加载分片文件，无需远程下载）
@@ -81,17 +82,8 @@ def main():
     print("\n📋 阶段 3：版本与配置...")
     generate_version_and_config(config, output_dir)
 
-    # 阶段 4：热更启动壳（output-boot/ 与 PWA 引导根 output/app/）
-    try:
-        from scripts.build_boot_shell import build_boot_shell
-        boot_result = build_boot_shell(
-            str(ROOT_DIR), 'bible', str(ROOT_DIR / 'output-boot'),
-            root=str(output_dir), web_out=str(output_dir / 'app'),
-        )
-        print(f"✓ 启动壳已生成: shell={boot_result['shellVersion']} data={boot_result['dataVersion']}")
-    except Exception as e:
-        print(f"✗ 启动壳生成失败: {e}")
-        raise
+    # 阶段 4：统一热更（v3）：清理旧热更产物并生成 output/hot/
+    build_hot_release_output(output_dir)
 
     elapsed = time.time() - start_time
     print(f"\n{'=' * 60}")
@@ -546,6 +538,44 @@ def inject_app_version(output_dir, app_version):
     with open(index_path, 'w', encoding='utf-8') as f:
         f.write(html)
     print('✓ CX_APP_VERSION=%s 已注入 index.html' % app_version)
+
+
+def inject_hot_config(output_dir, app_version):
+    """将统一热更配置注入到 output/index.html 的 CX_HOT_INJECT 占位符"""
+    index_path = os.path.join(output_dir, 'index.html')
+    if not os.path.exists(index_path):
+        return
+    with open(index_path, 'r', encoding='utf-8') as f:
+        html = f.read()
+    placeholder = '/* CX_HOT_INJECT */'
+    if placeholder not in html:
+        print('⚠ index.html 中未找到 CX_HOT_INJECT 占位符，跳过注入')
+        return
+    parts = str(app_version).split('.')
+    base_line = '.'.join(parts[:2]) if len(parts) >= 2 else str(app_version)
+    cfg = {
+        'app': 'bible',
+        'version': str(app_version),
+        'baseLine': base_line,
+        'autoCheckDefault': False,
+        'releasePath': 'hot/release.json',
+    }
+    inject_script = 'window.__CX_HOT__ = %s;' % json.dumps(cfg, ensure_ascii=False)
+    html = html.replace(placeholder, inject_script)
+    with open(index_path, 'w', encoding='utf-8') as f:
+        f.write(html)
+    print('✓ 统一热更配置已注入 index.html')
+
+
+def build_hot_release_output(output_dir):
+    """统一热更（v3）：清理旧热更产物并生成 output/hot/。"""
+    from scripts.build_hot_release import build_hot_release, cleanup_legacy_output
+    removed = cleanup_legacy_output(str(ROOT_DIR), str(output_dir))
+    if removed:
+        print('✓ 已清理旧热更产物: %s' % ', '.join(removed))
+    result = build_hot_release(str(ROOT_DIR), 'bible', str(output_dir))
+    print('✓ 热更清单已生成: %s files=%d total=%.2fMB' % (
+        result['version'], result['fileCount'], result['totalSize'] / (1024 * 1024)))
 
 
 def copy_template_file(src, dst):

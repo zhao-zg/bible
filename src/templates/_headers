@@ -1,24 +1,12 @@
 # Cloudflare Pages 响应头配置
+# 统一热更 v3：版本清单与发布入口禁止缓存，允许原生 WebView 跨域拉取
+/hot/*
+  Cache-Control: no-store
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, OPTIONS
+
 # APK（Capacitor WebView，origin 为 https://localhost）需要跨域拉取数据分片，
 # 用于语言包"切换时下载"功能（APK 仅内置主版本，其余译本在线下载）。
 /data/*
   Access-Control-Allow-Origin: *
   Access-Control-Allow-Methods: GET, OPTIONS
-
-# 热更：壳 / 内容发布协议（按版本哈希寻址，清单不缓存 + 跨域）
-/shell/*
-  Cache-Control: no-store
-  Access-Control-Allow-Origin: *
-  Access-Control-Allow-Methods: GET, OPTIONS
-
-/content/*
-  Cache-Control: no-store
-  Access-Control-Allow-Origin: *
-  Access-Control-Allow-Methods: GET, OPTIONS
-
-/app/sw.js
-  Cache-Control: no-cache, no-store, must-revalidate
-
-/app/boot-meta.json
-  Cache-Control: no-store
-  Access-Control-Allow-Origin: *

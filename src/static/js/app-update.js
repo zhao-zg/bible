@@ -173,12 +173,7 @@
             console.log('[更新] 初始化更新模块');
             this.cleanupOldApks();
             this.loadConfig();
-            // 自动检查更新（需用户开启）
-            try {
-                if (localStorage.getItem('cx_auto_check_update') === '1') {
-                    setTimeout(function() { AppUpdate.silentCheckUpdate(); }, 2000);
-                }
-            } catch(e) {}
+            // 自动检查更新统一由 CXHotUpdate 调度
         },
 
         // 清理上次更新遗留的 APK 文件（安装完成后重启时执行）
@@ -935,8 +930,8 @@
     
     // Cloudflare 更新检查
     AppUpdate.showCloudflareUpdateDialog = function(options) {
-        // 热更容器：统一走 CXHotUpdate 检查（用户确认后再更新）；forceLegacy 用于用户确认后的整包更新
-        if (window.__CX_HOT_CONTAINER__ && window.CXHotUpdate && !(options && options.forceLegacy)) {
+        // 统一更新由共享模块处理；forceLegacy 用于用户确认后的整包更新
+        if (window.CXHotUpdate && !(options && options.forceLegacy)) {
             if (typeof window.CXHotUpdate.checkForUpdates === 'function') {
                 window.CXHotUpdate.checkForUpdates({ manual: true });
             }
@@ -1097,8 +1092,8 @@
     
     // PWA 更新检查对话框
     AppUpdate.showPwaUpdateDialog = function(options) {
-        // 热更容器：内容与应用壳由 CXHotUpdate 管理，不再走旧的全量缓存更新流程
-        if (window.__CX_HOT_CONTAINER__ && window.CXHotUpdate && !(options && options.forceLegacy)) {
+        // 统一更新由共享模块处理；forceLegacy 用于用户确认后的整包更新
+        if (window.CXHotUpdate && !(options && options.forceLegacy)) {
             var hotStatus = (options && options.statusEl) || null;
             if (typeof window.CXHotUpdate.checkForUpdates === 'function') {
                 window.CXHotUpdate.checkForUpdates({ manual: true, statusEl: hotStatus });
@@ -1229,8 +1224,8 @@
 
     // ── 静默后台检查更新（自动检查更新偏好设置开启时调用）────────────
     AppUpdate.silentCheckUpdate = function() {
-        // 热更容器：自动检查由 CXHotUpdate.checkForUpdates 统一管理，不再重复请求
-        if (window.__CX_HOT_CONTAINER__) return;
+        // 自动检查统一由 CXHotUpdate.checkForUpdates 管理，不再重复请求
+        if (window.CXHotUpdate) return;
         // 同会话已弹过则跳过
         try { if (sessionStorage.getItem('cx_update_toast_shown')) return; } catch(e) {}
 
@@ -1365,27 +1360,7 @@
         AppUpdate.init();
     }
 
-    // PWA standalone 页面无 AppUpdate.init 启动路径，补充自动检查
-    (function() {
-        var isCapacitor = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
-        if (isCapacitor) return; // Capacitor 由 init() 处理
-        var isStandalone = (window.navigator.standalone === true) ||
-                           (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
-        if (!isStandalone) return;
-        try {
-            if (localStorage.getItem('cx_auto_check_update') === '1') {
-                setTimeout(function() { AppUpdate.silentCheckUpdate(); }, 2000);
-            }
-        } catch(e) {}
-        // 处理 index.html 中在 app-update.js 加载前设置的待处理更新通知（用 toast 替代直接弹框）
-        if (window.__cxPwaUpdateReady) {
-            window.__cxPwaUpdateReady = false;
-            try { sessionStorage.removeItem('cx_update_toast_shown'); } catch(e) {}
-            setTimeout(function() {
-                AppUpdate.silentCheckUpdate();
-            }, 300);
-        }
-    })();
+    // PWA standalone 的自动检查统一由 CXHotUpdate 调度
 
     window.AppUpdate = AppUpdate;
 })();

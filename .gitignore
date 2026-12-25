@@ -1,5 +1,4 @@
 output/
-output-boot/
 node_modules/
 .venv/
 __pycache__/

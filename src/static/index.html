@@ -265,11 +265,14 @@
     <!-- 脚本 -->
     <!-- 构建注入 APP_VERSION（main.py 替换），供 pwaCache 无网络建桶 -->
     <script>/* CX_APP_VERSION_INJECT */</script>
+    <!-- 统一热更配置（main.py 注入 window.__CX_HOT__） -->
+    <script>/* CX_HOT_INJECT */</script>
     <!-- P1 优化：非首屏必须的脚本加 defer，减少渲染阻塞时间 -->
     <script src="js/remote-config.js"></script>
     <script src="js/sponsor-schedule.js"></script>
     <script src="js/sponsor-core.js"></script>
     <script src="js/usage-stats-core.js"></script>
+    <script src="js/shared/hot-update.js"></script>
     <script src="js/image-utils.js" defer></script>
     <script src="vendor/localforage.min.js"></script>
     <script src="js/dev-console.js" defer></script>
@@ -326,6 +329,7 @@
         './css/bible-theme.css',
         './js/i18n.js','./js/lang-pack.js','./js/app-update.js','./js/remote-config.js',
         './js/usage-stats-core.js',
+        './js/shared/hot-update.js',
         './js/ref-detector.js','./js/router.js','./js/bible-renderer.js',
         './js/dev-console.js','./js/theme-toggle.js','./js/search.js','./js/speech.js',
         './js/scripture-popup.js','./js/image-utils.js',
@@ -360,7 +364,13 @@
     BK.shouldAllowNetworkRequest = function(reason) {
         if (BK._forceNetwork) return true;
         if (BK._manualCheckActive) return true;
-        if (localStorage.getItem('cx_auto_check_update') === '1') return true;
+        try {
+            if (window.CXHotUpdate && typeof window.CXHotUpdate.getAutoCheckSetting === 'function') {
+                if (window.CXHotUpdate.getAutoCheckSetting()) return true;
+            } else if (localStorage.getItem('cx_auto_check_update') === '1') {
+                return true;
+            }
+        } catch(e) {}
         if (reason === 'first-install') {
             var hasPwa = false, hasApk = false;
             try { hasPwa = !!localStorage.getItem('cx_pwa_version'); } catch(e) {}
@@ -638,10 +648,6 @@
         // 版本号优先级：参数 version > 构建注入 CX_APP_VERSION > fetchRemoteVersion > 本地版本 > '0.0.0'
         // 全量成功后才切换标记；中途断网/失败则旧桶完好不动。
         function install(mode, onProgress, version) {
-            // 热更容器内由 ContentUpdate 管理内容，旧 PWA 全量缓存不再参与
-            if (window.__CX_HOT_CONTAINER__) {
-                return Promise.resolve({ ok: 0, total: 0, failed: 0, skipped: true, hot: true });
-            }
             // 1. 确定版本号
             var verP;
             if (version) {
@@ -710,7 +716,8 @@
         // 首次安装自动弹进度框；有新版本时像 APK 一样只弹 toast，由用户自主选择是否更新
         // 受"自动检查更新"开关控制：关闭时不在启动时发起网络请求（首次安装除外）
         function checkOnStartup(){
-            if (window.__CX_HOT_CONTAINER__) return;
+            // v3 统一热更由 CXHotUpdate 管理，旧全量启动检查不再使用
+            return;
             var isPwa = CX_ENV.isStandalone && !CX_ENV.isCapacitorApp && ('caches' in window);
             if(!isPwa) return;
             // 启动自愈：先清掉遗留的旧版数据桶孤儿，避免旧桶持续遮蔽当前版本资源
@@ -839,40 +846,20 @@
     }
 
     // 注册 Service Worker（非 Capacitor 原生环境）
-    if('serviceWorker' in navigator && !window.__CX_HOT_CONTAINER__){
+    if('serviceWorker' in navigator){
         var _isNativeApp=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
-        if(_isNativeApp){
-            // Capacitor WebView 不支持 SW，跳过注册
-            // APK 所有资源已内置，首次启动在后台静默填充 Cache API，不阻塞用户；
-            // 完成后写 cx_pwa_version，后续启动直接跳过。
-            if('caches' in window){
-                var _capVer=null;try{_capVer=localStorage.getItem('cx_pwa_version');}catch(e){}
-                if(!BK.shouldAllowNetworkRequest('first-install')){
-                    console.log('[启动] 自动检查更新已关闭，跳过 Capacitor 缓存填充');
-                }else{
-                    fetch('./version.json?t='+Date.now(),{cache:'no-store'})
-                        .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
-                        .then(function(v){
-                            var _ver=v.version||v.apk_version||'';
-                            if(_capVer&&_capVer===_ver)return;
-                            window.CX.pwaCache.install('install', null, _ver).then(function(res){
-                                // 只有全量成功才写版本号，部分失败保留旧版本号以便重试
-                                if(res && res.failed===0 && _ver)try{localStorage.setItem('cx_pwa_version',_ver);}catch(e){}
-                            }).catch(function(){
-                                // 首次缓存失败：延迟 5s 后重试一次，避免短暂网络抖动导致用户无缓存
-                                setTimeout(function(){
-                                    window.CX.pwaCache.install('install', null, _ver).then(function(res){
-                                        if(res && res.failed===0 && _ver)try{localStorage.setItem('cx_pwa_version',_ver);}catch(e){}
-                                    }).catch(function(){});
-                                }, 5000);
-                            });
-                        })
-                        .catch(function(){/* 离线时跳过 */});
-                }
-            }
-        } else {
+        if(!_isNativeApp){
         navigator.serviceWorker.register('./sw.js').then(function(reg){
-            if(BK.shouldAllowNetworkRequest('sw-update')){reg.update().catch(function(){});}
+            // 主动检查 SW 更新受统一自动检查开关控制；关闭时跳过 reg.update()
+            var _swAuto = false;
+            try {
+                if (window.CXHotUpdate && typeof window.CXHotUpdate.getAutoCheckSetting === 'function') {
+                    _swAuto = !!window.CXHotUpdate.getAutoCheckSetting();
+                } else {
+                    _swAuto = localStorage.getItem('cx_auto_check_update') === '1';
+                }
+            } catch(e) {}
+            if (_swAuto) reg.update().catch(function(){});
             // 监听新 SW 安装事件，追踪 waiting 状态供 app-update.js 更新流程使用
             reg.addEventListener('updatefound', function() {
                 var newWorker = reg.installing;

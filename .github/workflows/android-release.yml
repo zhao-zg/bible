@@ -59,6 +59,8 @@ jobs:
           git restore android/
           # 删除测速文件，不需要打进 APK（仅部署到服务器供远程测速）
           rm -f output/speedtest.bin
+          # 统一热更 v3：裁剪大资源（多译本目录/parsing 等在线下载），仅热更文件与主译本进 APK
+          python scripts/build_hot_release.py --app bible --prune-apk
           npx cap sync android
           # APK 瘦身：移除未内置译本与 parsing（运行时在线拉取），标记 bundled 版本
           python prune_apk_data.py
@@ -145,4 +147,3 @@ jobs:
             esac
           done
           echo "✅ Release 中的 APK 资产已收敛为: $KEEP"
-

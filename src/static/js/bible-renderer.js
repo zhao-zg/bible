@@ -3042,10 +3042,16 @@
     // ── 偏好设置 section ──
     html += '<div class="theme-section">';
     html += '<div class="theme-section-title">偏好设置</div>';
-    // 自动检查更新 toggle（条件显示）
-    if (_isCapacitor || (_isStandalone && ('caches' in window))) {
+    // 自动检查更新 toggle（统一热更后各环境均可用）
+    if (true) {
       var _autoChecked = false;
-      try { _autoChecked = localStorage.getItem('cx_auto_check_update') === '1'; } catch(e) {}
+      try {
+        if (window.CXHotUpdate && typeof window.CXHotUpdate.getAutoCheckSetting === 'function') {
+          _autoChecked = !!window.CXHotUpdate.getAutoCheckSetting();
+        } else {
+          _autoChecked = localStorage.getItem('cx_auto_check_update') === '1';
+        }
+      } catch(e) {}
       html += '<div style="padding:10px 0;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border,#eee)">';
       html += '<div style="display:flex;align-items:center;gap:12px"><span style="font-size:18px">⚙️</span><div>';
       html += '<div style="font-size:15px">自动检查更新</div>';
@@ -3153,12 +3159,12 @@
       autoToggle.addEventListener('change', function() {
         var on = this.checked;
         try {
-          if (on) localStorage.setItem('cx_auto_check_update', '1');
-          else localStorage.removeItem('cx_auto_check_update');
-        } catch(e) {}
-        try {
-          if (window.CXHotUpdate && typeof window.CXHotUpdate.applyAutoCheckSetting === 'function') {
-            window.CXHotUpdate.applyAutoCheckSetting();
+          if (window.CXHotUpdate && typeof window.CXHotUpdate.setAutoCheckSetting === 'function') {
+            window.CXHotUpdate.setAutoCheckSetting(on);
+          } else if (on) {
+            localStorage.setItem('cx_auto_check_update', '1');
+          } else {
+            localStorage.removeItem('cx_auto_check_update');
           }
         } catch(e) {}
       });
