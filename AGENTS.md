@@ -19,8 +19,7 @@ npm run android:build        # 构建 + 同步 + Gradle 打包
 # Capacitor 同步
 npm run cap:sync             # 将 output/ 复制到 Android assets
 
-# 版本发布：先 python scripts/bump_version.py hot|apk，再 release.bat（按版本号自动判定热更/包更：热更仅推送分支，包更打 tag）
-python scripts/bump_version.py apk
+# 版本发布：直接运行 release.bat，按提示选择 1 热更 / 2 包更 / 3 不改版本号（1/2 自动调用 python scripts/bump_version.py 递增版本；自动判定热更/包更并创建 tag）
 release.bat
 ```
 
@@ -103,3 +102,5 @@ PWA 就绪 / Capacitor 同步
 本项目是从一个训练应用模板派生的，部分命名仍保留模板痕迹：
 - `manifest.json` 模板中的占位名 `"Training App"` 在构建时被替换为 `"圣经"`
 - `src/static/js/` 中排除了训练相关的 JS 文件
+
+> AI生成

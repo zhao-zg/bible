@@ -886,6 +886,7 @@
         // 仅在用户主动触发更新流程（__cxUpdateInProgress）时自动 reload，
         // 避免意外刷新打断用户操作。
         navigator.serviceWorker.addEventListener('controllerchange', function() {
+            if (window.CXHotUpdate) return; // v3 统一热更负责下载完成后的刷新，避免新 SW 接管时自动 reload 闪屏
             if (window.__cxUpdateInProgress) {
                 window.__cxUpdateInProgress = false;
                 window.__cxSwRefreshing = true;
