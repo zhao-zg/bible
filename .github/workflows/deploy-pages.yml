@@ -58,6 +58,9 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      - name: 安装混淆工具
+        run: npm install -g javascript-obfuscator
+
       - name: Build
         run: python main.py
 

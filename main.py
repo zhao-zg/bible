@@ -797,6 +797,69 @@ def generate_version_and_config(config, output_dir):
         print("✓ app_config.json 已复制")
 
 
+def obfuscate_address_config(path):
+    """CI 环境混淆地址集合文件（remote-config.js）：RC4 字符串数组 + 控制流 + 自保护（与 cx/books 同级）。"""
+    try:
+        path = str(path)
+        if not os.path.isfile(path):
+            return False
+        _env = os.environ.get('OBFUSCATE_JS', '').strip().lower()
+        if _env in ('0', 'false', 'no'):
+            return False
+        if not (_env in ('1', 'true', 'yes') or os.environ.get('CI') or os.environ.get('GITHUB_ACTIONS')):
+            return False
+        import subprocess
+        exe = shutil.which('javascript-obfuscator')
+        if not exe:
+            print('⚠ 未安装 javascript-obfuscator（CI 需 npm install -g javascript-obfuscator），跳过地址配置混淆')
+            return False
+        tmp = path + '.obf.tmp.js'
+        cmd = [
+            exe, path, '--output', tmp,
+            '--compact', 'true',
+            '--string-array', 'true',
+            '--string-array-encoding', 'rc4',
+            '--string-array-threshold', '1',
+            '--string-array-wrappers-count', '3',
+            '--string-array-wrappers-chained-calls', 'true',
+            '--string-array-calls-transform', 'true',
+            '--control-flow-flattening', 'true',
+            '--dead-code-injection', 'true',
+            '--identifier-names-generator', 'hexadecimal',
+            '--identifiers-prefix', '_0x',
+            '--self-defending', 'true',
+            '--simplify', 'true',
+            '--seed', '20241225',
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        if res.returncode == 0 and os.path.isfile(tmp) and os.path.getsize(tmp) > 0:
+            os.replace(tmp, path)
+            print(f'🔐 已混淆地址配置: {os.path.basename(path)}')
+            return True
+        print(f'⚠ 地址配置混淆失败: {(res.stderr or "")[:200]}')
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except Exception:
+            pass
+    except Exception as e:
+        print(f'⚠ 地址配置混淆异常: {e}')
+    return False
+
+
+def dev_channel_remote_cfg_b64(remote_servers):
+    """生成开发版通道地址配置 BASE64(JSON)（与地址集合同走 remote-config base64 通道）。"""
+    try:
+        _root = os.path.dirname(os.path.abspath(__file__))
+        if _root not in sys.path:
+            sys.path.insert(0, _root)
+        from scripts.dev_channel import dev_channel_config_enc
+        return dev_channel_config_enc('bible', (remote_servers or {}).get('github_mirrors', []))
+    except Exception as e:
+        print(f"⚠ 开发版通道配置生成失败（已跳过）: {e}")
+        return ''
+
+
 def generate_remote_config_js(remote_servers, output_dir, speedtest_cfg=None, sponsor_cfg=None,
                               usage_stats_cfg=None):
     """从配置生成 remote-config.js（URL 以 base64 存储，运行时 atob() 解码）"""
@@ -813,6 +876,7 @@ def generate_remote_config_js(remote_servers, output_dir, speedtest_cfg=None, sp
     mirrors = remote_servers.get('github_mirrors', [])
     push = remote_servers.get('push', [])
     ip_apis = remote_servers.get('ip_apis', [])
+    dev_cfg = dev_channel_remote_cfg_b64(remote_servers)
 
     # 测速配置
     st_parts = []
@@ -861,6 +925,7 @@ def generate_remote_config_js(remote_servers, output_dir, speedtest_cfg=None, sp
         + (',' + st_js if st_js else '')
         + sponsor_js
         + usage_js
+        + (f",devCfg:'{dev_cfg}'" if dev_cfg else '')
         + "};})();"
     )
 
@@ -870,6 +935,8 @@ def generate_remote_config_js(remote_servers, output_dir, speedtest_cfg=None, sp
     with open(out_path, 'w', encoding='utf-8') as f:
         f.write(js)
     print(f"✓ remote-config.js 已生成")
+    # 地址集合文件在 CI 中混淆（随后 build_hot_release 会按混淆后的文件计算清单哈希）
+    obfuscate_address_config(out_path)
 
 
 if __name__ == '__main__':

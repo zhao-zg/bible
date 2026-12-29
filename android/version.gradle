@@ -12,8 +12,12 @@ allprojects {
                 def parts = version.tokenize('.')
                 def major = (parts.size() > 0 ? parts[0] : "0").toInteger()
                 def minor = (parts.size() > 1 ? parts[1] : "0").toInteger()
-                def patch = (parts.size() > 2 ? parts[2] : "0").toInteger()
-                def code = major * 10000 + minor * 100 + patch
+                // 开发版版本形如 1.1.1045-dev.45.b4f032c9：取数字前缀 1045 作为 patch
+                def patchRaw = (parts.size() > 2 ? parts[2] : "0")
+                def pm = (patchRaw =~ /^(\d+)/)
+                def patch = pm ? pm.group(1).toInteger() : 0
+                // 新公式（与 scripts/version_code.py 一致）：正式与开发版共用
+                def code = major * 1000000 + minor * 10000 + patch
 
                 project.android.defaultConfig {
                     versionCode code
