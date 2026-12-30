@@ -175,7 +175,7 @@ class SupplementTest(_Base):
             (book, chapter, verse, seq),
         ).fetchone()
         return [(str(note)[it["s"]:it["e"]], it.get("r", ""), it.get("n", ""))
-                for it in self.spans[nid]]
+                for it in (self.spans.get(nid) or [])]
 
     def test_book_led_parenthetical_groups_get_spans(self):
         # 结47:1「（四三10～11；）」「（四四；）」「（四五～四六。）」
@@ -226,7 +226,60 @@ class SupplementTest(_Base):
             coords = {(it["s"], it["e"]) for it in items}
             for s, e in regions.get(nid, []):
                 self.assertIn((s, e), coords, "注 %d 的正版区间 %r 被改写" % (nid, (s, e)))
-        self.assertEqual(sum(len(v) for v in self.spans.values()), 20395 + 284)
+        self.assertEqual(sum(len(v) for v in self.spans.values()), 20395 + 530)
+
+    def test_parenthetical_single_char_and_half_chapter_groups(self):
+        # 启21:2 注1：「（一；）」「（二下；）」「（五；）」「（十九上；）」正版漏标
+        it = self.items(66, 21, 2)
+        self.assertIn(("一", "启1:0", ""), it)
+        self.assertIn(("二下", "启2:0", ""), it)
+        self.assertIn(("五", "启5:0", ""), it)
+        self.assertIn(("十九上", "启19:0", ""), it)
+        # 哈1:1 注1 末尾「（三。）」
+        self.assertIn(("三", "哈3:0", ""), self.items(35, 1, 1))
+        # 加3:2 注2「（三，）（四，）（五，）（六。）」是连续章号，括号前有句读
+        gi = self.items(48, 3, 2, 2)
+        for txt, ref in (("三", "加3:0"), ("四", "加4:0"), ("五", "加5:0"), ("六", "加6:0")):
+            self.assertIn((txt, ref, ""), gi)
+
+    def test_single_char_groups_in_symbolic_number_prose_stay_unlinked(self):
+        # 王上7:16 注1「乃是见证（二，）」「承担责任（五，）」是数字象征，不是章号
+        refs = {r for _t, r, _n in self.items(11, 7, 16)}
+        self.assertNotIn("王上2:0", refs)
+        self.assertNotIn("王上5:0", refs)
+        # 结40:7 注1「三一神(三)成了人（六，）」「独一的神（一，）」同样是数字象征
+        refs = {r for _t, r, _n in self.items(26, 40, 7)}
+        for bad in ("结6:0", "结3:0", "结1:0", "结4:0", "结8:0", "结2:0"):
+            self.assertNotIn(bad, refs)
+
+    def test_prose_bare_chapters_and_lists(self):
+        # 启16:19 注2「十七章的巴比伦」「十八章的巴比伦」「十七、十八章」
+        it = self.items(66, 16, 19, 2)
+        self.assertIn(("十七章", "启17:0", ""), it)
+        self.assertIn(("十八章", "启18:0", ""), it)
+        self.assertIn(("十七、十八章", "启17:0,启18:0", ""), it)
+        # 启18:8 注1「十七章所记载的…十八章所记载的」
+        it = self.items(66, 18, 8)
+        self.assertIn(("十七章", "启17:0", ""), it)
+        self.assertIn(("十八章", "启18:0", ""), it)
+        # 启18:2 注1「如十七章所说」
+        self.assertIn(("十七章", "启17:0", ""), self.items(66, 18, 2))
+
+    def test_prose_quantity_chapters_stay_unlinked(self):
+        # 「末了五章」「末了的二十七章」「全部六章」「用了十章」是数量说法，不是章号
+        self.assertNotIn("民5:0", {r for _t, r, _n in self.items(4, 32, 1)})
+        refs = {r for _t, r, _n in self.items(23, 40, 1)}
+        self.assertNotIn("赛27:0", refs)
+        self.assertNotIn("赛39:0", refs)
+        self.assertNotIn("何4:0", {r for _t, r, _n in self.items(28, 11, 1)})
+        self.assertNotIn("弗6:0", {r for _t, r, _n in self.items(49, 6, 24, 2)})
+        self.assertNotIn("来10:0", {r for _t, r, _n in self.items(58, 11, 1)})
+
+    def test_overflow_note_pointer_degrades_to_chapter_range(self):
+        # 玛3:10 注1「（见利一～七注。）」139 条注解目标退化为利未记 1～7 章纯引经
+        it = self.items(39, 3, 10)
+        self.assertIn(("利一～七注", "利1-利7", ""), it)
+        self.assertIn(("民二八2，二九39", "民28:2,民29:39", ""), it)
 
 
 class TraditionalTest(_Base):
@@ -262,6 +315,23 @@ class TraditionalTest(_Base):
                          [("彼後二1註5第二點", "", "61,2,1,5,0")])
         self.assertEqual(self.resolve(1, 1, 2, "賽十四12～15與註")[0][1:],
                          ("23,14,12,23,14,15", "23,14,12,1,0;23,14,13,1,0;23,14,13,2,0;23,14,15,1,0"))
+
+    def test_traditional_chapter_groups_prose_and_quantity_words(self):
+        # 啟21:2 注1「（一；）」「（五；）」、哈1:1 註1「（三。）」
+        it = self.items(66, 21, 2)
+        self.assertIn(("一", "啟1:0", ""), it)
+        self.assertIn(("五", "啟5:0", ""), it)
+        self.assertIn(("三", "哈3:0", ""), self.items(35, 1, 1))
+        # 啟16:19 註2「十七章」「十八章」「十七、十八章」
+        it = self.items(66, 16, 19, 2)
+        self.assertIn(("十七章", "啟17:0", ""), it)
+        self.assertIn(("十八章", "啟18:0", ""), it)
+        self.assertIn(("十七、十八章", "啟17:0,啟18:0", ""), it)
+        # 瑪3:10 註1「見利一～七註」目標過多退化为純引經
+        self.assertIn(("利一～七註", "利1-利7", ""), self.items(39, 3, 10))
+        # 數量說法（「頭三十九章」「末後十四章」）不補
+        self.assertNotIn("賽39:0", {r for _t, r, _n in self.items(23, 40, 1)})
+        self.assertNotIn("創14:0", {r for _t, r, _n in self.items(1, 37, 1)})
 
 
 if __name__ == "__main__":

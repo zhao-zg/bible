@@ -596,20 +596,30 @@ def _join_items(items: List[dict]) -> dict:
 # 都不可点。这里在正版区间之外，对括号组按「整段都是引用串」的同一语法
 # （region=True）再解析一遍，只补「书卷缩写开头」或「纯章号」的引用——
 # 散文里的数字（「三这数字」「一倍（十二、）二倍（二十四、）」）不算引经。
-# 另外，散文里不带括号的章范围（「乃是六～十一章神…」「就是十二～二二章
-# 神…」）正版区间表也漏标，按当前书卷上下文补成整章范围；单章号在散文中
-# 常是数量说法（「末后十四章」），不做无差别补充。
+# 另外，散文里不带括号的整章引用（「乃是六～十一章神…」「十七章的巴比伦」
+# 「十七、十八章」）正版区间表也漏标，按当前书卷上下文补成整章引用；数量/指代
+# 说法（「头二章」「末后十四章」「后十二章」「短短三章」「这一章」）不是引经，
+# 按前导词排除。
 _SUPP_MAX_NOTE_TARGETS = 60          # 注指针目标过多时只保留引经、不挂「注」
 _CN_NUMERALS = "〇○零一二三四五六七八九十百"
 _SUPP_PAREN_RE = re.compile(r"[（(]([^（()）]{1,80})[）)]")
 _SUPP_BARE_CHAPTER_RE = re.compile(
-    rf"^[{_CN_NUMERALS}]+(?:[～~\-—][{_CN_NUMERALS}]+)?(?:章)?$"
+    rf"^[{_CN_NUMERALS}]+(?:[～~\-—][{_CN_NUMERALS}]+)?(?:章)?[上下]?$"
 )
-# 散文里不带括号的章范围（「乃是六～十一章」「就是十二～二二章」）：
-# 只认带「章」后缀的范围式，且要求解析结果是整章范围；单章号在散文里
-# 常是「头二章」「末后十四章」这类数量说法，不做无差别补充。
-_SUPP_BARE_CHAPTER_RANGE_RE = re.compile(
-    rf"[{_CN_NUMERALS}]+(?:\s*[～~\-—－至到]\s*[{_CN_NUMERALS}]+)+\s*章"
+# 散文里不带括号的整章提及（「乃是六～十一章」「十七章的巴比伦」「十七、十八章」）：
+# 只认带「章」后缀、解析结果是整章/整章范围/顿号章列表的写法。
+_SUPP_PROSE_CHAPTER_RE = re.compile(
+    rf"第?[{_CN_NUMERALS}]+(?:[、和与及～~\-—－至到][{_CN_NUMERALS}]+)*章"
+)
+# 章号前的数量/指代词：「头二章」「末后十四章」「后十二章」「短短三章」「这一章」
+# 「末了的二十七章」「全书全部六章」「本书用了十章」
+_SUPP_PROSE_CHAPTER_QUANTITY = (
+    "头", "頭", "末", "后", "後", "前", "共", "短", "整", "余", "餘", "剩", "这", "這",
+    "那", "每", "哪", "某", "同", "全", "约", "約", "近", "几", "幾", "数", "數",
+    "总", "總", "上", "下", "只", "有", "达", "達",
+    "末了", "末后", "末後", "末後的", "末了的", "最后", "最後", "全部", "全书",
+    "全書", "总共", "總共", "短短", "整整", "用了", "其余", "其餘", "剩下", "剩余",
+    "剩餘", "前后", "前後", "上下", "头一", "頭一",
 )
 # 「参十八。」「见十六，」（繁体为「參/見」）：参/见 + 裸章号（可带章范围）
 _SUPP_SEE_CHAPTER_RE = re.compile(
@@ -666,11 +676,20 @@ def _supplement_group_items(parser, book: int, chapter: int, verse: int,
             return [item]
         return []
     core = bare.rstrip("；;。，,、：:")
-    if len(core) < 2 or not any("\u4e00" <= c <= "\u9fff" for c in core):
+    if not any("\u4e00" <= c <= "\u9fff" for c in core):
+        return []
+    # 单字章号（「（一；）」「（三。）」「（五；）」）只在括号内带句读标点时才是引用；
+    # 「(一)」「(二)」「(三)」这类无标点的列表序号不做补充，避免整篇注文满屏假链接
+    if len(core) < 2 and (bare == core or not _SUPP_BARE_CHAPTER_RE.match(core)):
         return []
     gap_end = start + len(inner) + 1          # 括号内文字之后的「）」
     before = text[start - 2:start - 1] if start >= 2 else ""   # 括号前的字（start-1 是「（」）
     after = text[gap_end:gap_end + 1]
+    # 单字章号还要求左括号前是句读标点（或行首/分段符）：正文夹在词句中的
+    # 「见证（二，）」「承担责任（五，）」「成了人（六，）」是数字象征
+    # （二这数字表征见证），不是第二章/第五章/第六章
+    if len(core) == 1 and before and before not in "。，、；：！？ˍ \t\n　":
+        return []
     if core[-1] in _SUPP_RATIO_CHARS or before in _SUPP_RATIO_CHARS \
             or after in _SUPP_RATIO_CHARS:
         return []
@@ -692,6 +711,13 @@ def _supplement_group_items(parser, book: int, chapter: int, verse: int,
         if not _supplement_chapter_only(items):
             return []
         kept = list(items)
+        # 章号后的上/下修饰（「（二下；）」「（十九上；）」）：解析器只把章号本身
+        # 记为引用，与正版「六上」的区间一致，把修饰字一并纳入可点区间
+        if core[-1] in "上下" and len(kept) == 1 \
+                and re.fullmatch(rf"[{_CN_NUMERALS}]+[上下]", core):
+            if kept[0]["s"] == 0 and kept[0]["e"] == len(core) - 1:
+                kept[0] = dict(kept[0])
+                kept[0]["e"] = len(core)
     else:
         # 组内引用必须是同一串引用（间隔只有标点），否则「（就如诗三九5的“一生”）」
         # 里的「一」也会被当成章号。组首允许省略书卷的续引（如「15～16，见太二四31」）。
@@ -719,10 +745,36 @@ def _supplement_group_items(parser, book: int, chapter: int, verse: int,
     return out
 
 
+def _supplement_overflow_as_verse_ref(parser, b: int, ch: int, sec: int,
+                                      text: str, item: dict, ctx) -> Optional[dict]:
+    """注指针目标过多（如「见利一～七注」139 条）时退化为纯引经区间。
+
+    去掉尾部「注」后按同一文法解析出整章范围，区间仍覆盖原文字（含「注」），
+    点击只列经文，不再挂出上百条注解。
+    """
+    frag = text[int(item["s"]):int(item["e"])]
+    core = re.sub(r"[注註]\s*[。，、；：]?$", "", frag).rstrip("。，、；：")
+    if not core:
+        return None
+    items = resolve_region(parser, b, ch, sec, core, ctx)
+    if len(items) != 1:
+        return None
+    it = items[0]
+    if int(it["s"]) != 0 or int(it["e"]) != len(core):
+        return None
+    if not (it.get("r") or it.get("x")):
+        return None
+    out = dict(it)
+    out.pop("n", None)
+    out["s"] = int(item["s"])
+    out["e"] = int(item["e"])
+    return out
+
+
 def _supplement_missing_refs(parser, notes: Dict[int, tuple],
                              spans_by_note: Dict[int, List[dict]],
                              ctx) -> tuple:
-    """给正版漏识别的括号引用与裸章范围补可点区间。返回 (补充区间数, 涉及的注数)。"""
+    """给正版漏识别的括号引用与散文整章提及补可点区间。返回 (补充区间数, 涉及的注数)。"""
     acronyms = _supplement_book_acronyms(parser)
     added_spans = 0
     added_notes = 0
@@ -739,7 +791,12 @@ def _supplement_missing_refs(parser, notes: Dict[int, tuple],
             ):
                 targets = str(item.get("n") or "")
                 if targets and targets.count(";") + 1 > _SUPP_MAX_NOTE_TARGETS:
-                    item.pop("n", None)      # 目标过多（如「见利一～七注」139 条）退化为纯引经
+                    item.pop("n", None)      # 目标过多时退化为纯引经
+                    if not item.get("r") and not item.get("x"):
+                        fb = _supplement_overflow_as_verse_ref(
+                            parser, b, ch, sec, text, item, ctx)
+                        if fb:
+                            item = fb
                 if not item.get("r") and not item.get("x") and not item.get("n"):
                     continue
                 lo, hi = item["s"], item["e"]
@@ -747,11 +804,13 @@ def _supplement_missing_refs(parser, notes: Dict[int, tuple],
                     continue                 # 正版区间优先，补的区间不与它重叠
                 covered.append((lo, hi))
                 candidates.append(item)
-        # 非括号的裸章范围。这类引用常出现在散文中（如「乃是六～十一章神
-        # 对地所执行…」「就是十二～二二章神…」），正版区间和括号组规则
-        # 都覆盖不到。只接受整章范围，并要求匹配位置不被书卷名/缩写引导，
-        # 避免把「马太五至七章」里的「五至七」按上下文当成另卷引用。
-        for m in _SUPP_BARE_CHAPTER_RANGE_RE.finditer(text):
+        # 非括号的整章提及。这类引用常出现在散文中（如「乃是六～十一章神
+        # 对地所执行…」「十七章的巴比伦」「十七、十八章」），正版区间和括号组规则
+        # 都覆盖不到。只接受解析结果为整章/整章范围/顿号章列表的写法，并要求匹配
+        # 位置不被书卷名/缩写引导，避免把「马太五至七章」里的「五至七」按上下文
+        # 当成另卷引用；「头二章」「末后十四章」「后十二章」「短短三章」「这一章」
+        # 这类数量/指代说法不是引经，按前导词排除。
+        for m in _SUPP_PROSE_CHAPTER_RE.finditer(text):
             lo, hi = m.span()
             if any(lo < ce and cs < hi for cs, ce in covered):
                 continue
@@ -762,26 +821,29 @@ def _supplement_missing_refs(parser, notes: Dict[int, tuple],
                    if book and book[0]):
                 continue
             # 附近刚提到另一卷书（「约翰福音，特别在十四至十六章」）时，
-            # 裸章范围指那卷书，不能按当前注的上下文书补链。
+            # 裸章指那卷书，不能按当前注的上下文书补链。
             near_before = text[max(0, lo - 25):lo]
             if any(idx != b and book and book[0] and book[0] in near_before
                    for idx, book in parser.books.items()):
+                continue
+            if before.endswith(_SUPP_PROSE_CHAPTER_QUANTITY):
+                continue
+            if (lo > 0 and text[lo - 1] in _SUPP_RATIO_CHARS) \
+                    or (hi < len(text) and text[hi] in _SUPP_RATIO_CHARS):
                 continue
             token = m.group(0).strip()
             core = token.rstrip("章").rstrip()
             if not core:
                 continue
-            if (lo > 0 and text[lo - 1] in _SUPP_RATIO_CHARS) \
-                    or (hi < len(text) and text[hi] in _SUPP_RATIO_CHARS):
-                continue
             items = resolve_region(parser, b, ch, sec, core, ctx)
-            if len(items) != 1 or not _supplement_chapter_only(items):
+            if not items or not _supplement_chapter_only(items):
                 continue
-            item = dict(items[0])
-            if int(item["s"]) != 0 or int(item["e"]) != len(core):
+            start_s = 1 if core.startswith("第") else 0
+            if int(items[0]["s"]) != start_s or int(items[-1]["e"]) != len(core):
                 continue
-            if not (item.get("r") or item.get("x")):
+            if not all(it.get("r") or it.get("x") for it in items):
                 continue
+            item = _join_items(items)
             item["s"] = lo
             item["e"] = lo + len(token)      # 连同「章」一起可点
             covered.append((lo, lo + len(token)))
