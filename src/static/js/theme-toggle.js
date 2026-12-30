@@ -657,6 +657,11 @@
         // 语言版本管理（动态填充）
         html += '<div class="theme-section" id="cxLangVersionSection" style="display:none"></div>';
 
+        html += '<div class="theme-section" style="padding-block:4px">';
+        html += '  <button type="button" id="cxDataSync" class="more-menu-item" style="width:100%;border:0;background:transparent;justify-content:space-between">';
+        html += '    数据与同步<span aria-hidden="true">›</span></button>';
+        html += '</div>';
+
         // 版本信息
         html += '<div class="theme-section" style="text-align:center;padding:8px 0 4px">';
         html += '  <span id="versionInfoText" style="font-size:14px;color:var(--text-muted,#999)"></span>';
@@ -856,6 +861,15 @@
     function initSettingsActions() {
         window.CX = window.CX || {};
 
+        document.getElementById('cxDataSync').addEventListener('click', function() {
+            if (!window.CX.sync || typeof window.CX.sync.show !== 'function') {
+                window.alert('同步组件未加载，请刷新后重试。');
+                return;
+            }
+            window.toggleThemePanel();
+            window.CX.sync.show();
+        });
+
         // 使用时长跟踪
         (function() {
             try {
@@ -936,7 +950,7 @@
         });
         if (!dlg) return;
 
-        dlg.mask.addEventListener('click', function(e) {
+        dlg.mask.addEventListener('click', async function(e) {
             var t = e.target;
             var opt = t.closest ? t.closest('.cx-dialog-opt') : null;
             if (opt && opt.getAttribute('data-val')) {
@@ -954,6 +968,17 @@
                 dlg.close();
                 var statusEl = document.getElementById('actionStatus');
                 if (statusEl) { statusEl.textContent = '🧹 正在清理中，请稍候...'; statusEl.className = 'cache-status'; }
+                // 常规清理会移除本地读经计划，先重置同步基线，防止下次同步把清理当作远端删除。
+                if (selected === 'regular') {
+                    try {
+                        localStorage.removeItem('stmn_sync_bible_initialized');
+                        localStorage.removeItem('stmn_sync_bible_server');
+                        await window.localforage.createInstance({ name: 'stmn_sync_bible', storeName: 'records' }).clear();
+                    } catch (err) {
+                        window.alert('无法清除同步记录，请检查本机存储后重试。');
+                        return;
+                    }
+                }
                 if (onConfirm) { onConfirm(selected); return; }
                 // 内置实现（非主页）
                 if (selected === 'notes') {

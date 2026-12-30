@@ -336,7 +336,8 @@ def copy_js(static_dir, output_dir):
         dst = js_dst / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         orig_size = f.stat().st_size
-        if has_jsmin:
+        # shared/sync 下的样式及已压缩的第三方库按原样复制。
+        if has_jsmin and f.suffix == '.js' and not f.name.endswith('.min.js'):
             try:
                 code = f.read_text(encoding='utf-8')
                 minified = rjsmin.jsmin(code)

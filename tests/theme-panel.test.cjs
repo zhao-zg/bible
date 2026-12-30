@@ -67,6 +67,8 @@ test('language changes and reordering keep the settings panel open without disab
         await page.addScriptTag({ content: testScript });
         await page.evaluate(() => window.setupPanelReading());
         await page.locator('#app .bible-verse').first().waitFor();
+        await page.addScriptTag({ path: path.join(root, 'src/static/js/sponsor-schedule.js') });
+        await page.addScriptTag({ path: path.join(root, 'src/static/js/sponsor-core.js') });
         await page.addScriptTag({ content: themeScript });
         await page.locator('#settingsButton').click();
 
