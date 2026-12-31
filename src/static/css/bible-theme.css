@@ -401,6 +401,10 @@ mark.cx-tts-sent.cx-tts-active{background-color:rgba(79,125,219,0.22)}
 /* \u6e05\u9664\u6570\u636e\u5bf9\u8bdd\u6846 */
 .cx-dialog-mask{position:fixed;top:0;left:0;right:0;bottom:0;background:var(--overlay-strong);z-index:1100;display:flex;align-items:center;justify-content:center;padding:24px;touch-action:none;overscroll-behavior:none}
 .cx-dialog{background:var(--surface);border-radius:14px;width:min(320px,calc(100vw - 48px));box-shadow:var(--dialog-shadow);overflow:hidden;touch-action:auto}
+/* 更新弹框动态追加开发区，整框可滚动，保留更新日志的内部滚动。 */
+[id^="hotDialog"] > .cx-dialog,.hot-mask > .hot-dialog{max-height:80vh;max-height:min(80vh,100%);overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
+.cx-dialog > .cx-dialog-title.hot-dev-tap-target,.hot-dialog > .hot-title.hot-dev-tap-target{padding-inline:38px}
+.hot-dev-zone .hot-dev-btn{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .cx-dialog-title{font-size:15px;font-weight:600;color:var(--heading);padding:16px 16px 0;text-align:center}
 .cx-dialog-desc{font-size:14px;color:var(--text-secondary);padding:4px 16px 12px;text-align:center;line-height:1.6}
 .cx-dialog-opts{display:flex;flex-direction:column;gap:8px;padding:0 16px 14px}
