@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
 
         // 重要：必须在 super.onCreate() 之前注册自定义插件
         registerPlugin(ApkInstallerPlugin.class);
+        registerPlugin(NativeTTSPlugin.class);
 
         // 提前绑定 TTS 引擎，省去 2-3 秒初始化延迟
         TTSForegroundService.prewarmTts(this);

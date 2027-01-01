@@ -44,9 +44,20 @@ function fixture(t, overrides = {}) {
   const fetch = overrides.fetch || (async () => new Response(payload));
   new Function('window', 'document', 'fetch', 'alert', 'console', code)(win, document, fetch,
     () => calls.push('alert'), { warn() {}, error() {}, log() {} });
-  const run = () => win.AppUpdate.downloadDevApk(meta, { url, mirrors: ['https://mirror.test/'] });
+  const run = (data = meta, address = url) => win.AppUpdate.downloadDevApk(data, { url: address, mirrors: ['https://mirror.test/'] });
   return { run, calls, back: () => host.back(), cancel: () => document.querySelector('button').click() };
 }
+
+test('拒绝无效安装包文件名，不发请求、不写文件', async t => {
+  let requests = 0;
+  const env = fixture(t, { fetch: async () => { requests++; return new Response(payload); } });
+  for (const file of ['../bad.apk', '..\\bad.apk', '%2Fbad.apk', 'bad.txt', '.hidden.apk', ['bad.apk'], '']) {
+    assert.equal((await env.run({ ...meta, file })).status, 'error');
+  }
+  assert.equal((await env.run(meta, 'https://example.test/%2Fbad.apk')).status, 'error');
+  assert.equal(requests, 0);
+  assert.deepEqual(env.calls, []);
+});
 
 test('取消按钮中断下载，不尝试下一线路，不弹失败提示', async t => {
   const started = deferred();

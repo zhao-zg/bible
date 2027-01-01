@@ -42,6 +42,8 @@
     // 记录当前路由路径，供 nav-stack.js 返回键处理读取（popstate 后 hash 已改变，需此值定位来源页）
     win.__cxCurrentPath = path;
     var B = win.CXBible;
+    // 非经文页也能经 navigateReplace 进入，必须主动释放旧章和仍在加载的朗读稿。
+    if (B && B.cleanupChapter && (parts[0] !== 'bible' || parts.length < 3)) B.cleanupChapter();
     // ── 诊断日志：记录 dispatch 来源和 #app 状态 ──
     var _appEl = document.getElementById('app');
     console.log('[Router] dispatch path="' + path + '" parts=' + JSON.stringify(parts)

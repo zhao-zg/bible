@@ -102,15 +102,8 @@ jobs:
           python scripts/build_hot_release.py --app bible --prune-apk --output android/app/src/main/assets/public
           python scripts/build_hot_release.py --app bible --verify --output android/app/src/main/assets/public
           python copy_android_icons.py
-          # Register NativeTTS custom plugin (not in npm, must inject after cap sync)
-          node -e "
-            var p='android/app/src/main/assets/capacitor.plugins.json';
-            var a=JSON.parse(require('fs').readFileSync(p,'utf8'));
-            if(!a.find(function(e){return e.pkg==='NativeTTS'})){
-              a.push({pkg:'NativeTTS',classpath:'com.bible.reader.NativeTTSPlugin'});
-              require('fs').writeFileSync(p,JSON.stringify(a,null,'\t'));
-            }
-          "
+          # NativeTTS 由 MainActivity 统一注册，本地与 CI 保持一致。
+          python scripts/check_tts.py android/app/src/main/assets/public
 
       - name: Setup signing
         env:

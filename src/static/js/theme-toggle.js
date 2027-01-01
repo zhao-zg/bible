@@ -376,12 +376,6 @@
 (function() {
     'use strict';
 
-    // 全局捕获 PWA 安装提示事件（必须在安装按钮使用前注册）
-    window.addEventListener('beforeinstallprompt', function(e) {
-        e.preventDefault();
-        window._pwaInstallPrompt = e;
-    });
-
     // ── 5 种主题名称（按颜色深浅排列：白 → 黄 → 灰 → 黑）──
     var VALID_THEMES = ['gray-white', 'warm-yellow', 'light-yellow', 'dark-gray', 'night'];
     var DEFAULT_THEME = 'warm-yellow';
@@ -1240,6 +1234,7 @@
                 '    <textarea class="cx-feedback-textarea" id="cxFeedbackText" maxlength="' + MAX_LEN + '" placeholder="请描述您遇到的问题或建议…"></textarea>',
                 '    <div class="cx-feedback-count" id="cxFeedbackCount">0/' + MAX_LEN + '</div>',
                 '    <div class="cx-feedback-tip">⚠️ 请先确认已是最新版本，部分问题在新版中已修复。</div>',
+                window.SharedTTS && window.SharedTTS.openDiagnostics ? '    <div class="cx-feedback-tip">朗读没声音？试试 <button type="button" id="cxFeedbackTtsDiagBtn" style="color:var(--brand);background:none;border:none;font:inherit;cursor:pointer">朗读诊断</button></div>' : '',
                 '    <div class="cx-feedback-status" id="cxFeedbackStatus"></div>',
                 '  </div>',
                 '  <div class="cx-feedback-actions">',
@@ -1258,6 +1253,11 @@
 
         var closeBtn = document.getElementById('cxFeedbackClose');
         if (closeBtn) closeBtn.addEventListener('click', dlg.close);
+
+        var ttsDiagEntry = dlg.mask.querySelector('#cxFeedbackTtsDiagBtn');
+        if (ttsDiagEntry) ttsDiagEntry.addEventListener('click', function() {
+            window.SharedTTS.openDiagnostics(window.CX, 'cx');
+        });
 
         var cancelBtn = document.getElementById('cxFeedbackCancelBtn');
         if (cancelBtn) cancelBtn.addEventListener('click', dlg.close);

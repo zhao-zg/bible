@@ -17,23 +17,27 @@ const APP_VERSION = '{{APP_VERSION}}';
 // 统一热更（v3）：页面把活动热更版本写进 hot-meta 桶，SW 优先从 hot-<app>-<version> 桶响应
 const HOT_META_CACHE = 'hot-meta';
 const HOT_META_KEY = 'https://hot.local/meta';
-let _hotMetaCache = null;
-let _hotMetaLoadedAt = 0;
-
+// 只合并并发读取，不跨请求保留旧值；即使刷新早于消息送达也能读到新桶。
+let pendingHotMeta = null;
 async function readHotMeta(force) {
-  if (!force && _hotMetaCache && (Date.now() - _hotMetaLoadedAt) < 2000) return _hotMetaCache;
-  try {
-    const cache = await caches.open(HOT_META_CACHE);
-    const res = await cache.match(HOT_META_KEY);
-    _hotMetaCache = res ? await res.json() : null;
-  } catch (e) { _hotMetaCache = null; }
-  _hotMetaLoadedAt = Date.now();
-  return _hotMetaCache;
+  if (!force && pendingHotMeta) return pendingHotMeta;
+  const pending = (async () => {
+    try {
+      const cache = await caches.open(HOT_META_CACHE);
+      const res = await cache.match(HOT_META_KEY);
+      return res ? await res.json() : null;
+    } catch (e) { return null; }
+  })();
+  pendingHotMeta = pending;
+  try { return await pending; }
+  finally { if (pendingHotMeta === pending) pendingHotMeta = null; }
 }
 
 function activeHotCacheFromMeta(meta) {
-  if (meta && meta.app && meta.activeVersion) return 'hot-' + meta.app + '-' + meta.activeVersion;
-  return '';
+  if (!meta || meta.app !== 'bible' || !meta.activeVersion) return '';
+  const name = 'hot-' + meta.app + '-' + meta.activeVersion;
+  if (meta.activeCache == null) return name;
+  return meta.activeCache === name || meta.activeCache === name + '-alt' ? meta.activeCache : '';
 }
 
 const CONFIG = {
@@ -118,7 +122,7 @@ async function activeCacheName() {
   const marker = await caches.open(ACTIVE_CACHE);
   const activeResponse = await marker.match(ACTIVE_CACHE_URL);
   const activeName = activeResponse && await activeResponse.text();
-  return activeName && await caches.has(activeName) ? activeName : null;
+  return activeName && activeName.startsWith(DATA_CACHE_PREFIX) && await caches.has(activeName) ? activeName : null;
 }
 
 // 数据桶名称 → 版本号（cx-data-<ver> / cx-data-stage-<ver>-<ts>-<rand>）
@@ -155,6 +159,10 @@ async function matchCached(request, normalizedUrl, hotCache) {
     tried[key] = true;
     try {
       const cache = await caches.open(key);
+      if (normalizedUrl.endsWith('/')) {
+        const index = await cache.match(normalizedUrl + 'index.html');
+        if (index) return index;
+      }
       return (await cache.match(request)) || (await cache.match(normalizedUrl)) || null;
     } catch (e) { return null; }
   }
@@ -181,9 +189,9 @@ async function matchCached(request, normalizedUrl, hotCache) {
     const hit = await tryKey(CACHE_NAME);
     if (hit) return hit;
   }
-  // 其余桶：跳过标记桶与暂存桶；数据桶优先并按版本号从高到低，其余维持原顺序兜底
+  // 热更桶只能由 hot-meta 选择，历史桶和未确认的下载不能参与兜底。
   const rest = keys.filter(k => k !== ACTIVE_CACHE && !tried[k]
-    && k.indexOf(STAGING_CACHE_PREFIX) !== 0);
+    && !k.startsWith('hot-') && !k.startsWith(STAGING_CACHE_PREFIX));
   rest.sort((a, b) => {
     const ad = a.indexOf(DATA_CACHE_PREFIX) === 0 ? 0 : 1;
     const bd = b.indexOf(DATA_CACHE_PREFIX) === 0 ? 0 : 1;
@@ -205,7 +213,10 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   // 热更发布文件（release/manifest/files）始终走网络，不缓存
   try {
-    if (new URL(request.url).pathname.indexOf('/hot/') !== -1) return;
+    const url = new URL(request.url);
+    if (url.pathname.indexOf('/hot/') !== -1) return;
+    // 禁用 HTTP 缓存可能将 no-cache 改写为 reload，热更下载仍必须直连网络。
+    if (request.mode !== 'navigate' && url.searchParams.get('__hot') === '1') return;
   } catch (e) {}
   // PWA 引导壳部署在 /app/（引导 SW scope），业务 SW 不得拦截
   try {
@@ -233,7 +244,7 @@ self.addEventListener('fetch', event => {
   // 经文数据写入 CACHE_NAME（固定名 cx-main），由 SW cache.put 覆盖更新
   if (isBibleData(request.url)) {
     event.respondWith((async () => {
-      const hotMeta = await readHotMeta();
+      const hotMeta = await readHotMeta(request.mode === 'navigate');
       const hotCache = activeHotCacheFromMeta(hotMeta);
       const cached = await matchCached(request, normalizedUrl, hotCache);
       if (cached) return cached;
@@ -259,7 +270,7 @@ self.addEventListener('fetch', event => {
   }
 
   const responsePromise = (async () => {
-    const hotMeta = await readHotMeta();
+    const hotMeta = await readHotMeta(request.mode === 'navigate');
     const hotCache = activeHotCacheFromMeta(hotMeta);
     _hotCacheForFallback = hotCache;
     // 1. 缓存优先 (尝试原始 URL 和规范化 URL)
@@ -291,7 +302,8 @@ self.addEventListener('fetch', event => {
   event.respondWith(responsePromise.catch(async err => {
     if (request.mode === 'navigate') {
       // 先尝试缓存的 index.html（SPA fallback），避免直接返回离线空壳
-      return await matchCached(new URL('./', self.registration.scope).href, normalizedUrl, _hotCacheForFallback)
+      const root = self.registration.scope;
+      return await matchCached(root, root, _hotCacheForFallback)
         || new Response(getOfflineHTML(), {
           headers: { 'Content-Type': 'text/html; charset=utf-8' }
         });
@@ -313,9 +325,8 @@ self.addEventListener('message', event => {
 
   if (event.data.type === 'SKIP_WAITING') self.skipWaiting();
 
-  if (event.data.type === 'HOT_META_CHANGED') {
-    _hotMetaCache = null;
-    _hotMetaLoadedAt = 0;
+  if (event.data === 'HOT_META_CHANGED' || event.data.type === 'HOT_META_CHANGED') {
+    pendingHotMeta = null;
   }
 
   if (event.data.type === 'CLEAR_ALL_CACHES') {

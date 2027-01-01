@@ -1,0 +1,15 @@
+{
+  "protocolVersion": 2,
+  "appId": "com.bible.reader",
+  "version": "eee621307a5db0040d7de3804d142ae01443d8476f7d87901a051c7a289f18d6",
+  "files": {
+    "src/static/js/shared/tts/tts-core.js": "a2b6669f194be73097e76a246e8da818951c323c1630c009269b8c105e20ba31",
+    "android/app/src/main/java/com/bible/reader/AndroidPlayback.java": "774dfebb8c5fc6a7e57d6466df24c65e0e12e130291e2566f5031328d026d85a",
+    "android/app/src/main/java/com/bible/reader/NativeTTSPlugin.java": "a60fbc61e3a8bc69d5b120233669a146b34ec72f5cb06ef94f4a0e46ce44e735",
+    "android/app/src/main/java/com/bible/reader/TTSForegroundService.java": "7e4a301b9e2ea6c3e87c766817158ec37f6435dfa4816191852ed8606801e759",
+    "android/app/src/main/java/com/bible/reader/TtsAudio.java": "cbc62c4ae4a1b26fd011d33e9b888159b59dc5aba07573924fdebcf28baaf899",
+    "android/app/src/main/java/com/bible/reader/TtsDocument.java": "46e2af72470ad1e640c4422f7f39b13b43eedbddad7755e2d73a25ec99f20cbf",
+    "android/app/src/main/java/com/bible/reader/TtsEngine.java": "b7c998ae56cb6aae0ba06d7fde9f9906fd0b33f2a1b46b8cdbf164a6d4279d5e",
+    "android/app/src/main/java/com/bible/reader/TtsPlayback.java": "a882f13aee59a14b2c6d71ace11d7e86b2fe3d260ffb448d8d077ededffac289"
+  }
+}

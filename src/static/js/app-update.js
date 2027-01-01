@@ -468,29 +468,18 @@
     }
 
     // 获取当前 APK 版本（异步）
-    function getCurrentApkVersion() {
-        return new Promise(function(resolve) {
-            var cachedVersion = localStorage.getItem('cx_apk_version');
-            
-            if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
-                window.Capacitor.Plugins.App.getInfo().then(function(info) {
-                    if (info.version) {
-                        localStorage.setItem('cx_apk_version', info.version);
-                        console.log('从 Capacitor 实时获取版本:', info.version, '包名:', info.id);
-                        resolve(preferRunningVersion(info.version));
-                    } else {
-                        console.log('Capacitor 未返回版本号，使用缓存:', cachedVersion || '未知');
-                        resolve(cachedVersion || '未知');
-                    }
-                }).catch(function(err) {
-                    console.log('获取 Capacitor 版本失败:', err, '使用缓存:', cachedVersion || '未知');
-                    resolve(cachedVersion || '未知');
-                });
-            } else {
-                console.log('非 Capacitor 环境，当前版本:', cachedVersion || '未知');
-                resolve(cachedVersion || '未知');
-            }
-        });
+    async function getCurrentApkVersion() {
+        var version;
+        try {
+            var app = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+            var info = app && await app.getInfo();
+            version = info && info.version;
+        } catch (err) { console.warn('获取 Capacitor 版本失败:', err); }
+        try {
+            if (version) localStorage.setItem('cx_apk_version', version);
+            else version = localStorage.getItem('cx_apk_version');
+        } catch (err) { console.warn('读写安装包版本缓存失败:', err); }
+        return preferRunningVersion(version || '未知');
     }
     
     // 格式化速率（KB/s 或 MB/s）
@@ -1494,11 +1483,15 @@
     AppUpdate.downloadDevApk = async function(meta, opts) {
         opts = opts || {};
         if (!meta || !opts.url) { alert('开发版安装包地址无效'); return { status: 'error', error: '开发版安装包地址无效' }; }
+        var filename = meta.file == null ? opts.url.split(/[?#]/)[0].split('/').pop() : meta.file;
+        if (typeof filename !== 'string' || !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.apk$/i.test(filename)) {
+            return { status: 'error', error: '开发版安装包文件名无效' };
+        }
         var mirrors = opts.mirrors || ((window.CX_SERVERS && window.CX_SERVERS.githubMirrors) || []);
         if (!window.Capacitor || !window.Capacitor.Plugins) {
             var link = document.createElement('a');
             link.href = opts.url;
-            link.download = meta.file || opts.url.split('/').pop();
+            link.download = filename;
             link.style.display = 'none';
             document.body.appendChild(link);
             link.click();
@@ -1507,7 +1500,6 @@
         }
         var Filesystem = window.Capacitor.Plugins.Filesystem;
         if (!Filesystem) { alert('Filesystem 插件未加载'); return { status: 'error', error: 'Filesystem 插件未加载' }; }
-        var filename = meta.file || opts.url.split('/').pop();
         var saveAttempts = [
             { dir: 'EXTERNAL', path: 'Download/' + filename, name: 'Download 目录' },
             { dir: 'CACHE', path: 'downloads/' + filename, name: '缓存目录' },

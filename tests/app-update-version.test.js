@@ -55,6 +55,18 @@ test('当前版本：有热更时取运行中的热更版本（0.8.6），而不
   assert.strictEqual(await win.AppUpdate.getCurrentVersion(), '0.8.6');
 });
 
+test('插件缺失、返回空值、抛错或缓存不可用时仍优先使用正式热更版本', async () => {
+  const win = loadAppUpdate();
+  win.localStorage.getItem = () => '0.8.0';
+  win.CXHotUpdate = { getState: async () => ({ activeVersion: '0.8.6' }) };
+  for (const app of [null, {}, { getInfo: async () => ({}) }, { getInfo: async () => { throw Error('offline'); } }]) {
+    win.Capacitor = { Plugins: { App: app } };
+    assert.equal(await win.AppUpdate.getCurrentVersion(), '0.8.6');
+  }
+  win.localStorage.getItem = () => { throw Error('denied'); };
+  assert.equal(await win.AppUpdate.getCurrentVersion(), '0.8.6');
+});
+
 test('当前版本：无热更、热更版本为开发版标签、或没有热更引擎时退回安装包版本', async () => {
   const win = loadAppUpdate();
   win.Capacitor = makeCapacitor('0.8.0');

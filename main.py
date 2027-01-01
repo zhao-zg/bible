@@ -26,6 +26,8 @@ ROOT_DIR = Path(__file__).resolve().parent
 
 def main():
     """主构建入口 - 3 个阶段"""
+    from scripts.check_tts import check_tts, check_tts_bundle
+    check_tts()
     # 确保 stdout 使用 UTF-8
     if hasattr(sys.stdout, 'reconfigure'):
         try:
@@ -84,6 +86,7 @@ def main():
 
     # 阶段 4：统一热更（v3）：清理旧热更产物并生成 output/hot/
     build_hot_release_output(output_dir)
+    check_tts_bundle(output_dir)
 
     elapsed = time.time() - start_time
     print(f"\n{'=' * 60}")

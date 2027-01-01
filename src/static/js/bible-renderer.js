@@ -952,31 +952,34 @@
       window.CXSpeech.init({
         getElements: function() {
           var segs = [];
+          // 左右预载页也包含经文和书介，只从当前页取稿。
+          var root = document.querySelector('.swipe-slider .center-page') || document.querySelector('.bible-reading') || document;
           // 标题
-          var title = document.querySelector('.bible-title');
+          var title = root.querySelector('.bible-title');
           if (title && title.textContent.trim()) segs.push({el: title});
           // 元数据区（著者、著时等）
-          var metaItems = document.querySelectorAll('.bible-metadata-item');
+          var metaItems = root.querySelectorAll('.bible-metadata-item');
           for (var i = 0; i < metaItems.length; i++) {
             if (metaItems[i].textContent.trim()) segs.push({el: metaItems[i]});
           }
           // 主题摘要
-          var theme = document.querySelector('.bible-theme-text');
+          var theme = root.querySelector('.bible-theme-text');
           if (theme && theme.textContent.trim()) segs.push({el: theme});
           // 纲目
-          var outlines = document.querySelectorAll('.bible-outline-item');
+          var outlines = root.querySelectorAll('.bible-outline-item');
           for (var i = 0; i < outlines.length; i++) {
             if (outlines[i].textContent.trim()) segs.push({el: outlines[i]});
           }
           // 经文正文
-          var verses = document.querySelectorAll('.bible-verse');
+          var verses = root.querySelectorAll('.bible-verse');
           for (var i = 0; i < verses.length; i++) {
             if (verses[i].textContent.trim()) segs.push({el: verses[i]});
           }
           return segs;
         },
         title: title,
-        lang: (window.CXI18n && window.CXI18n.getLang) ? window.CXI18n.getLang() : 'zh-CN'
+        // 仅作中文书介和无译本标记时的回退。播放时从实际经文的 primary 行取语种。
+        lang: window.CXBible && window.CXBible.getPrimaryLang && window.CXBible.getPrimaryLang() === 'zh-hant-rcv' ? 'zh-TW' : 'zh-CN'
       });
     }
   }
@@ -1327,6 +1330,12 @@
     }
   }
 
+  // 同时作废加载中的章节和滑动回调。仅监听 hashchange 会漏掉 replaceState 导航。
+  function cleanupChapter() {
+    _renderGen++;
+    if (window.CXSpeech && window.CXSpeech.destroy) window.CXSpeech.destroy();
+  }
+
   // ══════════════════════════════════════════════════════════
   //  经文阅读视图
   // ══════════════════════════════════════════════════════════
@@ -1341,7 +1350,8 @@
       + ' _renderGen=' + _renderGen);
 
     // ── 渲染代守卫：防止快速导航时旧 Promise 回调覆盖新内容 ──
-    var __gen = ++_renderGen;
+    cleanupChapter();
+    var __gen = _renderGen;
 
     // 离开前保存当前章节滚动位置
     _flushScrollSave();
@@ -2739,6 +2749,13 @@
     var target = _resolveChapter(direction);
     if (!target) return;
 
+    // 跨书预载未完成时不能把旧正文挂在新章标题下，更不能拿它重新初始化朗读。
+    var newCenterHtml = (_preRenderedHtml[target.book] && _preRenderedHtml[target.book][target.chapter])
+      || _buildChapterInnerHtml(target.book, target.chapter);
+    if (!newCenterHtml) {
+      if (window.CXRouter) window.CXRouter.navigateReplace('bible/' + target.book + '/' + target.chapter);
+      return;
+    }
     _saveScrollPos(_currentBook, _currentChapter);
 
     var savedScroll = _getScrollPos(target.book, target.chapter);
@@ -2747,10 +2764,6 @@
     addHistory(target.book, target.chapter);
 
     // ── 就地更新三页内容（不销毁/重建 slider）──
-    var newCenterHtml = (_preRenderedHtml[target.book] && _preRenderedHtml[target.book][target.chapter])
-      ? _preRenderedHtml[target.book][target.chapter]
-      : _buildChapterInnerHtml(target.book, target.chapter);
-
     if (direction === 1) {
       // 左滑→下一章：centerEl 保持中页位置，赋目标内容
       if (newCenterHtml) centerEl.innerHTML = newCenterHtml;
@@ -2874,6 +2887,7 @@
   // ── 初始化共享滑动模块配置（每次渲染圣经页时调用，确保配置不被读经计划覆盖）──
   function _initSwipeConfig() {
     if (!window.CXSwipeSlider) return;
+    var generation = _renderGen;
     CXSwipeSlider.init({
       containerId: 'app',
       contentSelector: '.bible-reading',
@@ -2921,6 +2935,7 @@
         } catch(e) { /* ignore */ }
       },
       onSwipeComplete: function(direction, centerEl, leftEl, rightEl, wrapper) {
+        if (generation !== _renderGen || !centerEl || !centerEl.isConnected) return;
         _animateSwipeCleanup(direction, centerEl, leftEl, rightEl, wrapper);
       },
       onSliderCreated: function(wrapper) {
@@ -2992,8 +3007,8 @@
     var _ua = navigator.userAgent;
     var _isCapacitor = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
     var _isAndroid = /Android/i.test(_ua);
-    var _isIOS = /iPad|iPhone|iPod/.test(_ua) && !window.MSStream;
-    var _isStandalone = (window.navigator.standalone === true) || window.matchMedia('(display-mode: standalone)').matches;
+    var _isStandalone = window.CX && window.CX.isStandalonePWA ? window.CX.isStandalonePWA()
+      : navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
 
     html += '<div class="theme-section">';
     html += '<div class="theme-section-title">帮助与支持</div>';
@@ -3010,7 +3025,7 @@
     html += '</div>';
 
     // ── 安装与更新 section（条件显示）──
-    var _showInstall = (_isIOS && !_isStandalone) || !_isCapacitor;
+    var _showInstall = window.CX && window.CX.canInstallPWA && window.CX.canInstallPWA();
     var _showApk = _isAndroid && !_isCapacitor;
     var _showUpdate = _isCapacitor || (_isStandalone && ('caches' in window));
     if (_showInstall || _showApk || _showUpdate) {
@@ -3018,7 +3033,7 @@
       html += '<div class="theme-section-title">安装与更新</div>';
       var _installItems = [];
       if (_showInstall) {
-        _installItems.push('<div class="more-menu-item" data-action="install" style="padding:10px 0;display:flex;align-items:center;gap:12px;font-size:15px;cursor:pointer">'
+        _installItems.push('<div class="more-menu-item" id="installBtn" data-action="install" style="padding:10px 0;display:flex;align-items:center;gap:12px;font-size:15px;cursor:pointer">'
           + '<span style="font-size:18px">📲</span><span>发送桌面</span></div>');
       }
       if (_showApk) {
@@ -3144,6 +3159,8 @@
     items.forEach(function(item) {
       item.addEventListener('click', function() {
         var action = this.dataset.action;
+        // 浏览器安装提示必须保留本次点击的用户手势。
+        if (action === 'install') { window.CX.installPWA(); return; }
         // 关闭面板
         _toggleMorePanel();
         // 用 rAF 代替 320ms 固定延时：面板关闭动画已启动，
@@ -3182,10 +3199,7 @@
   }
 
   function _executeMoreAction(action) {
-    var _ua = navigator.userAgent;
     var _isCapacitor = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
-    var _isIOS = /iPad|iPhone|iPod/.test(_ua) && !window.MSStream;
-    var _isStandalone = (window.navigator.standalone === true) || window.matchMedia('(display-mode: standalone)').matches;
 
     if (action === 'charts') {
       if (window.CXRouter) window.CXRouter.navigate('charts');
@@ -3263,17 +3277,6 @@
     } else if (action === 'clearData') {
       if (window.CX && window.CX.clearData) { window.CX.clearData(); }
       else if (window.CX && window.CX.showClearDialog) { window.CX.showClearDialog(); }
-    } else if (action === 'install') {
-      if (_isIOS && !_isStandalone) {
-        if (window.CX && window.CX.installIOS) { window.CX.installIOS(); }
-      } else {
-        if (window.CX && window.CX.installPWA) { window.CX.installPWA(); return; }
-        var p = window._pwaInstallPrompt;
-        if (p) {
-          window._pwaInstallPrompt = null;
-          p.prompt();
-        }
-      }
     } else if (action === 'androidApk') {
       if (window.CX && window.CX.downloadApk) { window.CX.downloadApk(); }
       else {
@@ -4188,6 +4191,7 @@ if (window.BK) window.BK._manualCheckActive = true;
       }
     },
     renderBibleView: renderBibleView,
+    cleanupChapter: cleanupChapter,
     renderSettings: renderSettings,
     renderCharts: renderCharts,
     renderIllustrations: renderIllustrations,
