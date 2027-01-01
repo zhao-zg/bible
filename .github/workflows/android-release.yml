@@ -3,9 +3,8 @@ name: Build Android APK
 on:
   push:
     tags:
-      - 'v*'
-  # 独立运行仅用于正式构建；开发包统一从 dev-build.yml 调用，共用同一 run_number。
-  workflow_dispatch:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  # 开发包仅由手动开发版工作流调用。
   workflow_call:
     inputs:
       dev_build:
@@ -15,6 +14,7 @@ on:
 
 jobs:
   build:
+    if: ${{ inputs.dev_build || (github.event_name == 'push' && !github.event.deleted && startsWith(github.ref, 'refs/tags/v')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -230,3 +230,9 @@ jobs:
             esac
           done
           echo "✅ Release 中的 APK 资产已收敛为: $KEEP"
+
+  deploy-site:
+    needs: build
+    if: ${{ !inputs.dev_build && github.event_name == 'push' && !github.event.deleted && startsWith(github.ref, 'refs/tags/v') }}
+    uses: ./.github/workflows/deploy-pages.yml
+    secrets: inherit

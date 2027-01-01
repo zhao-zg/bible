@@ -1,13 +1,8 @@
 name: Deploy to Cloudflare Pages
 
 on:
-  push:
-    branches: [main]
-  workflow_run:
-    workflows: ["Build Android APK"]
-    types:
-      - completed
-  workflow_dispatch:
+  # 仅供正式 Release 成功后调用，检出同一标签提交。
+  workflow_call:
 
 # 所有账号的 secrets 映射（slot 1 兼容旧名 CLOUDFLARE_ACCOUNT_ID 无后缀）
 # 新增账号：只需设置 CLOUDFLARE_ACCOUNT_ID_N + CLOUDFLARE_API_TOKEN_N，代码无需改动
@@ -40,7 +35,6 @@ jobs:
     name: Build
     permissions:
       contents: read
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -76,7 +70,7 @@ jobs:
           release_info=$(curl -fsS --retry 3 --retry-delay 5 \
             -H "Authorization: token $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
-            https://api.github.com/repos/zhao-zg/bible/releases/latest) || {
+            https://api.github.com/repos/zhao-zg/bible/releases/tags/${GITHUB_REF_NAME}) || {
               echo "❌ 请求 GitHub Releases API 失败（可能是限流或鉴权问题）"; exit 1;
             }
 
@@ -235,5 +229,5 @@ jobs:
         with:
           apiToken: ${{ steps.creds.outputs.api_token }}
           accountId: ${{ steps.creds.outputs.account_id }}
-          command: pages deploy output --project-name=bible --commit-dirty=true
+          command: pages deploy output --project-name=bible --branch=main --commit-dirty=true
 

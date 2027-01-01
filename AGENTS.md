@@ -6,6 +6,8 @@
 
 ## 构建命令
 
+普通分支推送不发布。开发版仅通过 `dev-build.bat` 或手动运行 `dev-build.yml` 发布（`web` 热更、`apk` 安装包、`both` 两者）。正式版仅通过 `release.bat` 推送版本标签，签名 APK 发布成功后再部署同一提交的站点与热更。
+
 ```bash
 # 完整构建（生成 output/ 目录）
 python main.py
