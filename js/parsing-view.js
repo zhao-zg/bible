@@ -1,0 +1,25 @@
+(function(){'use strict';var _cache={};var _loading={};function getRoot(){return(window.CX_ROOT||'./');}
+function loadBookData(bookIndex){if(_cache[bookIndex])return Promise.resolve(_cache[bookIndex]);if(_loading[bookIndex])return _loading[bookIndex];var idx=String(bookIndex).padStart(2,'0');var dataPath='data/parsing/'+idx+'.json';_loading[bookIndex]=fetch(getRoot()+dataPath,{cache:'force-cache'}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();}).catch(function(err){if(window.CXLanguagePack&&window.CXLanguagePack.fetchShard){return window.CXLanguagePack.fetchShard(dataPath).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();});}
+throw err;}).then(function(data){_cache[bookIndex]=data||{chapters:{}};delete _loading[bookIndex];return _cache[bookIndex];}).catch(function(err){console.warn('[CXParsingView] 加载失败 (book='+bookIndex+'):',err);_cache[bookIndex]={chapters:{}};delete _loading[bookIndex];return _cache[bookIndex];});return _loading[bookIndex];}
+function getWords(bookData,chapter,section){if(!bookData||!bookData.chapters)return[];var chData=bookData.chapters[String(chapter)];if(!chData)return[];var secData=chData[String(section)];return secData||[];}
+function getSections(bookData,chapter){if(!bookData||!bookData.chapters)return[];var chData=bookData.chapters[String(chapter)];if(!chData)return[];return Object.keys(chData).map(Number).sort(function(a,b){return a-b;});}
+function esc(str){return String(str||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function renderWord(wordObj){var html='<div class="parsing-word">';if(wordObj.w){html+='<span class="parsing-word-orig">'+esc(wordObj.w)+'</span>';}
+if(wordObj.p){html+='<span class="parsing-word-pro">'+esc(wordObj.p)+'</span>';}
+if(wordObj.s){html+='<span class="parsing-word-sn" data-sn="'+esc(wordObj.s)+'">'+esc(wordObj.s)+'</span>';}
+if(wordObj.f){html+='<span class="parsing-word-form">'+esc(wordObj.f)+'</span>';}
+if(wordObj.e){html+='<span class="parsing-word-exp">'+esc(wordObj.e)+'</span>';}
+html+='</div>';return html;}
+function renderSection(bookData,chapter,section){var words=getWords(bookData,chapter,section);if(!words.length){return'<div class="parsing-loading">此节无解析数据</div>';}
+var html='';for(var i=0;i<words.length;i++){html+=renderWord(words[i]);}
+return html;}
+function showParsingView(bookIndex,chapter,initialSection){if(!window.CX||!window.CX.openDialog)return;var _t=(window.CXI18n&&window.CXI18n.t)?window.CXI18n.t:function(k){return k;};var dialogRef=window.CX.openDialog({id:'parsing-view-dialog',html:'<div class="parsing-dialog">'+'<div class="parsing-header">'+esc(_t('parsing_view'))+'</div>'+'<div class="parsing-section-nav" id="parsing-sec-nav"></div>'+'<div class="parsing-body" id="parsing-body-content">'+'<div class="parsing-loading">加载中…</div>'+'</div></div>'});if(!dialogRef){var existing=document.getElementById('parsing-view-dialog');if(existing&&existing.parentNode)existing.parentNode.removeChild(existing);dialogRef=window.CX.openDialog({id:'parsing-view-dialog',html:'<div class="parsing-dialog">'+'<div class="parsing-header">'+esc(_t('parsing_view'))+'</div>'+'<div class="parsing-section-nav" id="parsing-sec-nav"></div>'+'<div class="parsing-body" id="parsing-body-content">'+'<div class="parsing-loading">加载中…</div>'+'</div></div>'});}
+if(!dialogRef)return;var navEl=dialogRef.mask.querySelector('#parsing-sec-nav');var bodyEl=dialogRef.mask.querySelector('#parsing-body-content');var currentSection=initialSection||1;function onNavClick(e){var t=e.target;if(t.classList&&t.classList.contains('parsing-sec-btn')){var sec=parseInt(t.dataset.sec,10);if(!isNaN(sec)){currentSection=sec;updateView();}}}
+function onBodyClick(e){var t=e.target;if(t.classList&&t.classList.contains('parsing-word-sn')&&t.dataset.sn){e.preventDefault();e.stopPropagation();if(window.CXStrongsDict){window.CXStrongsDict.showEntry(t.dataset.sn);}}}
+navEl.addEventListener('click',onNavClick);bodyEl.addEventListener('click',onBodyClick);function updateView(){var btns=navEl.querySelectorAll('.parsing-sec-btn');for(var i=0;i<btns.length;i++){var isActive=parseInt(btns[i].dataset.sec,10)===currentSection;btns[i].classList.toggle('active',isActive);}
+loadBookData(bookIndex).then(function(data){bodyEl.innerHTML=renderSection(data,chapter,currentSection);});}
+loadBookData(bookIndex).then(function(data){var sections=getSections(data,chapter);if(!sections.length){navEl.innerHTML='';bodyEl.innerHTML='<div class="parsing-loading">此章无解析数据</div>';return;}
+var navHtml='';for(var i=0;i<sections.length;i++){var isActive=sections[i]===currentSection;navHtml+='<button class="parsing-sec-btn'+(isActive?' active':'')+'" data-sec="'+sections[i]+'">'+sections[i]+'</button>';}
+navEl.innerHTML=navHtml;bodyEl.innerHTML=renderSection(data,chapter,currentSection);var activeBtn=navEl.querySelector('.parsing-sec-btn.active');if(activeBtn){activeBtn.scrollIntoView({inline:'center',block:'nearest'});}});}
+function clearCache(){_cache={};_loading={};}
+window.CXParsingView={showParsingView:showParsingView,loadBookData:loadBookData,clearCache:clearCache};})();

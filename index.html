@@ -1,0 +1,1074 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="description" content="多语言圣经阅读">
+    <meta name="theme-color" content="#FAF8F5">
+    <meta name="app-version" content="">
+    <!-- 防止主题跳色：在渲染前设置主题 -->
+    <script>(function(){var d=document.documentElement,m=document.querySelector('meta[name="theme-color"]'),s=null,t='gray-white';try{s=localStorage.getItem('bibleTheme')||localStorage.getItem('readingTheme')}catch(e){}if(s==='gray-white'||s==='light-yellow'||s==='warm-yellow'||s==='dark-gray'||s==='night'){t=s}else if(s==='cool'||s==='warm'||s==='dark'){var map={cool:'gray-white',warm:'warm-yellow',dark:'night'};t=map[s]||'gray-white'}else{try{t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark-gray':'gray-white'}catch(e){t='gray-white'}}d.setAttribute('data-theme',t);var colorMap={'gray-white':'#FAF8F5','light-yellow':'#F6F0DA','warm-yellow':'#F6F3EB','dark-gray':'#3D3B38','night':'#1E1C1A'};if(m){m.setAttribute('content',colorMap[t]||'#FAF8F5');}})();</script>
+    <script>window.CX_WEB_ACCESS_MODE="restricted";</script>
+    <script>window.CX_WEB_ACCESS_MODE="restricted";</script>
+    <script>window.CX_WEB_ACCESS_MODE="restricted";</script>
+    <!-- 伪装检测 -->
+    <script>
+      /* web_access_mode：allowed/off/open = 关闭伪装（所有浏览器可访问）；
+         restricted（默认）= 仅 App / PWA / localhost 可访问，其余显示维护页 */
+      (function(){
+        var mode = (window.CX_WEB_ACCESS_MODE || 'restricted').toString().toLowerCase();
+        if (mode === 'allowed' || mode === 'off' || mode === 'open') return;
+        // 开发者/临时绕过：URL 带 ?zzg 时授权本次及后续会话（同时写 Cookie 供服务端拦截验证）
+        if (window.location.search.indexOf('zzg') !== -1) {
+          try { sessionStorage.setItem('cx_access', 'ok'); } catch (e) {}
+          try { document.cookie = 'cx_access=ok;path=/;max-age=31536000;samesite=lax'; } catch (e) {}
+        }
+        var ok = false;
+        try { if (document.cookie.indexOf('cx_access=ok') !== -1) ok = true; } catch (e) {}
+        if (!ok) { try { if (sessionStorage.getItem('cx_access') === 'ok') ok = true; } catch (e) {} }
+        if (!ok) {
+          // 注意：router 默认会写入 #/bible/1/1 路由，不能据此判断“已进入应用”，
+          // 因此伪装判定不依赖 hash；仅 App / PWA / localhost 可正常访问。
+          var isCap = window.Capacitor !== undefined || window.location.protocol === 'capacitor:' || window.location.hostname === 'localhost';
+          var isPwa = window.navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+          if (!isCap && !isPwa) document.documentElement.classList.add('cx-disguise');
+        }
+      })();
+    </script>
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <script>
+    // 在 manifest 和动态脚本之前捕获；安装事件只能在用户手势中消费一次。
+    (function initPwaInstall(app) {
+        var installed = false, pending = null, prompting = false;
+        function mode(name) { return window.matchMedia && window.matchMedia('(display-mode: ' + name + ')').matches; }
+        app.isStandalonePWA = function() {
+            return navigator.standalone === true || mode('standalone') || mode('minimal-ui') ||
+                !!(mode('fullscreen') && !document.fullscreenElement && !document.webkitFullscreenElement);
+        };
+        app.canInstallPWA = function() {
+            var cap = window.Capacitor;
+            return !installed && !document.documentElement.classList.contains('cx-disguise') &&
+                !(cap && (cap.isNativePlatform ? cap.isNativePlatform() : cap.Plugins && cap.Plugins.App)) &&
+                window.location.protocol !== 'capacitor:' && !app.isStandalonePWA();
+        };
+        window.addEventListener('beforeinstallprompt', function(e) {
+            if (!app.canInstallPWA()) return;
+            e.preventDefault();
+            pending = e;
+        });
+        window.addEventListener('appinstalled', function() {
+            installed = true;
+            pending = null;
+            var btn = document.getElementById('installBtn');
+            if (btn) btn.style.display = 'none';
+        });
+        function guide() {
+            if (!app.canInstallPWA()) return;
+            var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+                ((navigator.platform === 'MacIntel' || /Macintosh/.test(navigator.userAgent)) && navigator.maxTouchPoints > 1);
+            var msg = ios ? '请在 Safari 中点「分享」，选择「添加到主屏幕」，再点「添加」。'
+                : '请在浏览器菜单中选择「安装应用」或「添加到主屏幕」。若没有此选项，请检查是否已安装，或使用 Chrome、Edge 打开。';
+            if (!app.openDialog) return window.alert(msg);
+            var dlg = app.openDialog({
+                id: 'cxInstallGuide',
+                html: '<div class="cx-dialog"><div class="cx-dialog-title">发送桌面</div>' +
+                    '<div class="cx-dialog-desc">' + msg + '</div>' +
+                    '<div class="cx-dialog-actions"><button class="cx-dialog-cancel">知道了</button></div></div>'
+            });
+            if (dlg) dlg.mask.querySelector('button').addEventListener('click', dlg.close);
+        }
+        app.installPWA = function() {
+            if (prompting || !app.canInstallPWA()) return;
+            if (!pending) return guide();
+            var event = pending;
+            pending = null;
+            prompting = true;
+            function failed() { prompting = false; guide(); }
+            try {
+                Promise.all([event.prompt(), event.userChoice]).then(function() { prompting = false; }, failed);
+            } catch (err) { failed(); }
+        };
+    })(window.CX = window.CX || {});
+    </script>
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
+    <link rel="apple-touch-icon" sizes="167x167" href="icons/icon-167.png">
+    <link rel="apple-touch-icon" sizes="152x152" href="icons/icon-152.png">
+    <link rel="apple-touch-icon" sizes="120x120" href="icons/icon-120.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="icons/icon-16.png">
+    <title>📖 圣经</title>
+    <link rel="stylesheet" href="css/bible-theme.css">
+    <style>
+        body{padding-bottom:calc(var(--bottom-toolbar-height, 48px) + 8px + var(--toolbar-safe-bottom, 0px));padding-top:env(safe-area-inset-top, 0px)}
+        .container{padding:0;overflow:hidden}
+        .header{color:var(--header-text);margin-bottom:20px}
+        .content{padding:0}
+        @media(min-width:768px){.header{margin-bottom:30px}}
+        .footer-meta{margin-top:10px;font-size:.9em}
+        .footer{text-align:center;padding:16px;color:var(--text-muted);background:var(--surface-alt);border-top:1px solid var(--border)}
+        /* 清除数据对话框（cx-dialog-mask/cx-dialog/title/desc 统一定义于 bible-theme.css）*/
+        .cx-dialog-opts{display:flex;flex-direction:column;gap:8px;padding:0 16px 14px}
+        .cx-dialog-opt{display:flex;align-items:flex-start;gap:11px;padding:11px 12px;border:1.5px solid var(--border);border-radius:10px;cursor:pointer;background:var(--surface-alt);transition:border-color .15s,background .15s;-webkit-tap-highlight-color:transparent}
+        .cx-dialog-opt.selected{border-color:var(--brand);background:var(--interactive-soft-bg)}
+        .cx-dialog-opt-icon{font-size:20px;flex-shrink:0;margin-top:1px}
+        .cx-dialog-opt-body{flex:1}
+        .cx-dialog-opt-title{font-size:14px;font-weight:600;color:var(--heading);margin-bottom:2px}
+        .cx-dialog-opt-sub{font-size:12px;color:var(--text-muted);line-height:1.5}
+        .cx-dialog-actions{display:flex;border-top:1px solid var(--border)}
+        .cx-dialog-cancel{flex:1;padding:13px;background:none;border:none;font-size:14px;color:var(--text-muted);cursor:pointer;border-right:1px solid var(--border)}
+        .cx-dialog-confirm{flex:1;padding:13px;background:none;border:none;font-size:14px;font-weight:600;color:var(--danger-text);cursor:pointer}
+        .cx-dialog-confirm:active,.cx-dialog-cancel:active{background:var(--surface-alt)}
+        .cache-status{margin-top:6px;font-size:14px;color:var(--text-muted);text-align:center;min-height:14px;padding:0}
+        .cache-status.success{color:var(--success-text)}
+        .cache-status.error{color:var(--danger-text)}
+        .cache-status.warning{color:var(--warning-text)}
+        /* 伪装页 */
+        html.cx-disguise .container,html.cx-disguise .footer,html.cx-disguise #app{display:none!important}
+        #cxMaintenance{display:none;position:fixed;inset:0;z-index:9999;background:var(--surface,#fff);flex-direction:column;align-items:center;justify-content:center;padding:40px 24px;box-sizing:border-box}
+        html.cx-disguise #cxMaintenance{display:flex}
+        .cx-maint-icon{font-size:64px;margin-bottom:24px;cursor:default;-webkit-tap-highlight-color:transparent;user-select:none}
+        .cx-maint-title{font-size:20px;font-weight:600;color:var(--text,#333);margin-bottom:12px}
+        .cx-maint-sub{font-size:14px;color:var(--text-muted,#999);text-align:center;line-height:1.7;max-width:280px}
+        /* PWA 强制安装遮罩 */
+        .cx-install-mask{display:flex;position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.72);align-items:center;justify-content:center;padding:20px;box-sizing:border-box}
+        .cx-install-box{background:var(--surface,#fff);border-radius:16px;width:min(320px,calc(100vw - 40px));box-shadow:0 8px 40px rgba(0,0,0,.35);overflow:hidden;text-align:center;padding:28px 24px 22px}
+        .cx-install-icon{font-size:44px;margin-bottom:10px}
+        .cx-install-title{font-size:17px;font-weight:700;color:var(--heading,#111);margin-bottom:6px}
+        .cx-install-sub{font-size:12px;color:var(--text-muted,#888);margin-bottom:18px;line-height:1.65}
+        .cx-install-progress{height:4px;background:var(--border,#e0e0e0);border-radius:2px;margin-bottom:14px;overflow:hidden}
+        .cx-install-progress-bar{height:100%;background:var(--brand,#007aff);border-radius:2px;width:0%;transition:width .3s ease}
+        .cx-install-status{font-size:12px;color:var(--text-muted,#666);min-height:16px;margin-bottom:14px;line-height:1.5}
+        .cx-install-retry{display:none;padding:9px 22px;background:var(--brand,#007aff);color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer}
+        /* 朗读控制弹窗 */
+        /* --toolbar-safe-bottom：安全区空白收紧变量（iPhone 约 34px→10px），与底边栏高度联动 */
+        .speech-dialog{display:none;position:fixed;bottom:calc(var(--bottom-toolbar-height, 48px) + var(--toolbar-safe-bottom, 0px));left:0;right:0;z-index:950;background:var(--surface,#fff);border-top:1px solid var(--border,#e0e0e0);border-radius:12px 12px 0 0;box-shadow:0 -2px 12px rgba(0,0,0,.12);padding:8px 12px;flex-direction:column;gap:6px;max-width:100%;margin:0;animation:cx-sd-in .22s ease}
+        .speech-dialog.show{display:flex}
+        .speech-dialog.cxs-playing{border-color:var(--brand,#007aff);box-shadow:0 -4px 24px rgba(0,0,0,.18),0 0 0 1px var(--brand,#007aff)}
+        @keyframes cx-sd-in{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+        .speech-dialog-mask{display:none !important;pointer-events:none}
+        .speech-dialog-mask.show{display:none !important}
+        .sd-header{display:flex;align-items:center;justify-content:space-between}
+        .sd-title{font-size:14px;font-weight:600;color:var(--heading,#222);display:flex;align-items:center;gap:6px}
+        .sd-close{background:none;border:none;font-size:18px;color:var(--text-muted,#999);cursor:pointer;padding:4px 8px;border-radius:8px;-webkit-tap-highlight-color:transparent;line-height:1}
+        .sd-close:active{background:var(--surface-alt,#f5f5f5)}
+        .sd-controls{display:flex;align-items:center;gap:6px}
+        .sd-play-pause{width:36px;height:36px;border-radius:50%;background:var(--brand,#007aff);border:none;color:#fff;font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;-webkit-tap-highlight-color:transparent;transition:transform .12s}
+        .sd-play-pause:active{transform:scale(.92)}
+        .sd-loop{width:30px;height:30px;border-radius:6px;background:var(--surface-alt,#f5f5f5);border:1px solid var(--border,#e0e0e0);font-size:15px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent;transition:all .15s;color:var(--text-soft,#666)}
+        .sd-loop:active{transform:scale(.92)}
+        .sd-loop.active{color:#fff;background:var(--brand,#007aff);border-color:var(--brand,#007aff)}
+        .sd-progress{flex:1;display:flex;flex-direction:column;gap:4px;min-width:0}
+        .sd-range{width:100%;height:4px;-webkit-appearance:none;appearance:none;background:var(--border,#e0e0e0);border-radius:2px;outline:none;cursor:pointer;touch-action:none}
+        .sd-range::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:var(--brand,#007aff);cursor:grab;box-shadow:0 1px 4px rgba(0,0,0,.2)}
+        .sd-range::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--brand,#007aff);cursor:grab;border:none}
+        .sd-time{font-size:12px;color:var(--text-muted,#999);font-family:'Courier New',monospace;text-align:center}
+        .sd-footer{display:none;align-items:center;justify-content:space-between}
+        .sd-rate{padding:5px 8px;border:1px solid var(--border,#e0e0e0);border-radius:8px;font-size:14px;background:var(--surface-alt,#f5f5f5);color:var(--text-soft,#666);font-weight:600;cursor:pointer}
+        .sd-hint{font-size:12px;color:var(--text-muted,#aaa)}
+        /* 离线横幅 */
+        #cxOfflineBanner{display:none;position:fixed;top:0;left:0;right:0;z-index:8000;background:#e65100;color:#fff;padding:11px 16px;font-size:14px;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.2);line-height:1.5}
+        #cxOfflineBanner.show{display:block}
+        #cxOfflineBanner .cx-banner-dismiss{background:rgba(255,255,255,.25);border:none;color:#fff;padding:3px 10px;border-radius:4px;margin-left:8px;font-size:14px;cursor:pointer;vertical-align:middle;-webkit-tap-highlight-color:transparent}
+        /* 章节/批次视图容器 */
+        #app{}
+        /* 启动加载页 */
+        #cxSplash{position:fixed;inset:0;z-index:9800;background:var(--surface,#fafbff);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:40px 32px;box-sizing:border-box;transition:opacity .45s ease;pointer-events:none}
+        #cxSplash.cx-splash-out{opacity:0}
+        .cx-splash-ref{font-size:15px;color:var(--brand,#007aff);font-weight:600;letter-spacing:.08em;margin-bottom:10px;text-align:center;animation:cx-splash-icon-in .8s ease both}
+        .cx-splash-verse{font-size:0.944rem;color:var(--text,#1a1a1a);text-align:center;line-height:2;font-weight:400;animation:cx-splash-text-in .8s .2s ease both,cx-splash-breathe 3s 1.5s ease-in-out infinite}
+        @keyframes cx-splash-icon-in{0%{opacity:0;transform:scale(.6) translateY(12px)}60%{opacity:1;transform:scale(1.08) translateY(-2px)}100%{opacity:1;transform:scale(1) translateY(0)}}
+        @keyframes cx-splash-text-in{0%{opacity:0;transform:translateY(10px)}100%{opacity:1;transform:translateY(0)}}
+        @keyframes cx-splash-breathe{0%,100%{text-shadow:0 0 0 transparent}50%{text-shadow:0 0 18px rgba(139,69,19,.35)}}
+    </style>
+</head>
+<body>
+    <!-- 启动加载页 -->
+    <div id="cxSplash">
+        <div class="cx-splash-ref">诗篇 119:148</div>
+        <div class="cx-splash-verse">我趁夜更未换，将眼睁开，<br>为要默想你的话语。</div>
+    </div>
+    <script>(function(){
+        // APP / PWA 统一使用 HTML #cxSplash 启动加载页
+        var _splashDone=false;
+        function _dismissSplash(){
+            if(_splashDone)return;_splashDone=true;
+            var el=document.getElementById('cxSplash');
+            if(!el)return;
+            el.classList.add('cx-splash-out');
+            setTimeout(function(){if(el&&el.parentNode)el.parentNode.removeChild(el);},480);
+        }
+        // 暴露给渲染器：经文内容渲染完成后主动关闭，避免启动屏提前消失露出空白内容区
+        window._dismissSplash=_dismissSplash;
+        // 兜底：资源加载完成即关闭（防止渲染器未触发时启动屏残留）
+        if(document.readyState==='complete')_dismissSplash();
+        else window.addEventListener('load',_dismissSplash);
+        // 最终兜底：防止任何异常导致启动屏永远不消失
+        setTimeout(_dismissSplash,4000);
+    })();
+    // P1 修复：bfcache 恢复处理 — 从后退/前进缓存恢复时验证 DOM 状态
+    // 防止 #app 仍为 display:none 或 opacity:0 或 innerHTML 为空导致白屏
+    window.addEventListener('pageshow',function(ev){
+        if(!ev.persisted)return; // 仅处理 bfcache 恢复
+        var app=document.getElementById('app');
+        if(app){
+            // 恢复可见性
+            if(app.style.display==='none') app.style.display='';
+            var c=app.querySelector('.bible-reading')||app.firstElementChild;
+            if(c&&c.style.opacity==='0'){
+                c.style.opacity='';
+                c.style.transition='';
+            }
+            // 关键修复：innerHTML 为空时重新 dispatch 当前路由，
+            // 防止 bfcache 缓存了已被清空的 DOM 状态导致白屏
+            if(!app.innerHTML||!app.innerHTML.trim()){
+                console.log('[bfcache] #app innerHTML 为空，重新 dispatch 当前路由');
+                if(window.CXRouter && window.CXRouter.redispatch) window.CXRouter.redispatch();
+            }
+        }
+        // 关闭可能残留的启动屏
+        if(window._dismissSplash) window._dismissSplash();
+    });</script>
+    <!-- 阅读进度条 -->
+    <div id="cxReadingProgress" class="cx-reading-progress"></div>
+    <!-- 伪装维护页 -->
+    <div id="cxMaintenance">
+        <div class="cx-maint-icon" id="cxMaintTrigger">📱</div>
+        <div class="cx-maint-title" id="cxMaintTitle"></div>
+        <div class="cx-maint-sub" id="cxMaintSub"></div>
+    </div>
+    <script>(function(){
+        var isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)&&!window.MSStream;
+        var icon=document.getElementById('cxMaintTrigger');
+        var title=document.getElementById('cxMaintTitle');
+        var sub=document.getElementById('cxMaintSub');
+        if(isIOS){if(icon)icon.textContent='📲';if(title)title.textContent='添加到主屏幕';if(sub)sub.textContent='请发送到桌面缓存使用，在线版已不支持，请谅解';}
+        else{if(icon)icon.textContent='📦';if(title)title.textContent='请下载 APK 离线使用';if(sub)sub.textContent='请下载APK离线使用，在线版已不支持，请谅解';}
+        var cnt=0,t=0;
+        if(icon)icon.addEventListener('click',function(){clearTimeout(t);cnt++;if(cnt>=20){try{sessionStorage.setItem('cx_access','ok');}catch(e){}try{document.cookie='cx_access=ok;path=/;max-age=31536000;samesite=lax';}catch(e){}location.reload();}else{t=setTimeout(function(){cnt=0;},999);}});
+    })();</script>
+
+    <!-- PWA 离线提示横幅 -->
+    <div id="cxOfflineBanner">
+        📶 需要网络连接才能首次安装缓存
+        <button class="cx-banner-dismiss">知道了</button>
+    </div>
+
+    <!-- ── SPA 章节/批次视图容器（默认隐藏）──────────────────────── -->
+    <div id="app" style="display:none"></div>
+    <!-- ── 诊断：innerHTML setter 拦截，同步捕获清空 #app 的调用栈 ── -->
+    <script>(function(){
+      var _appEl = document.getElementById('app');
+      if (!_appEl) return;
+      var _lastLen = 0;
+      // 拦截 innerHTML setter —— 同步获取调用栈
+      Object.defineProperty(_appEl, 'innerHTML', {
+        configurable: true,
+        get: function(){
+          // 用 Element.prototype 的 getter 取真实值
+          var desc = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+          return desc.get.call(_appEl);
+        },
+        set: function(newValue){
+          var oldLen = _lastLen;
+          var newLen = (newValue||'').length;
+          _lastLen = newLen;
+          // 内容被大幅清空（原来>100字符，新值极短或为空）
+          if (oldLen > 100 && newLen < 50) {
+            var stack = new Error().stack || '';
+            var stackLines = stack.split('\n').slice(1, 8).map(function(s){return s.trim();}).join('\n  ');
+            console.warn('[APP-SETTER] ⚠️ #app.innerHTML 被清空!'
+              + ' oldLen=' + oldLen + ' → newLen=' + newLen
+              + ' newVal="' + (newValue||'').substring(0, 80) + '"'
+              + '\n  ' + stackLines);
+          } else if (newLen === 0) {
+            // 完全清空，无论旧值大小
+            var stack = new Error().stack || '';
+            var stackLines = stack.split('\n').slice(1, 8).map(function(s){return s.trim();}).join('\n  ');
+            console.warn('[APP-SETTER] ⚠️ #app.innerHTML 被设为空!'
+              + ' oldLen=' + oldLen
+              + '\n  ' + stackLines);
+          } else {
+            console.log('[APP-SETTER] #app.innerHTML set, len=' + newLen + ' (prev=' + oldLen + ')');
+          }
+          // 始终执行原始赋值
+          var desc = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+          desc.set.call(_appEl, newValue);
+        }
+      });
+      // 同时拦截 textContent（有些代码可能用 textContent 清空）
+      var _origTextContentDesc = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
+      Object.defineProperty(_appEl, 'textContent', {
+        configurable: true,
+        get: function(){ return _origTextContentDesc.get.call(_appEl); },
+        set: function(newValue){
+          var newLen = (newValue||'').length;
+          if (newLen < 50 && _lastLen > 100) {
+            var stack = new Error().stack || '';
+            var stackLines = stack.split('\n').slice(1, 8).map(function(s){return s.trim();}).join('\n  ');
+            console.warn('[APP-SETTER] ⚠️ #app.textContent 被清空!'
+              + ' newLen=' + newLen
+              + '\n  ' + stackLines);
+          }
+          _origTextContentDesc.set.call(_appEl, newValue);
+        }
+      });
+    })();</script>
+
+    <!-- 脚本 -->
+    <!-- 构建注入 APP_VERSION（main.py 替换），供 pwaCache 无网络建桶 -->
+    <script>window.CX_APP_VERSION = '1.3.0';</script>
+    <!-- 统一热更配置（main.py 注入 window.__CX_HOT__） -->
+    <script>window.__CX_HOT__ = {"app":"bible","version":"1.3.1008-dev.8.6c9e56b3","baseLine":"1.3","autoCheckDefault":false,"releasePath":"hot/release.json","channel":"dev","devBuildId":8,"devCommit":"6c9e56b3","devBuiltAt":"2027-01-01T03:12:59Z"};</script>
+    <!-- P1 优化：非首屏必须的脚本加 defer，减少渲染阻塞时间 -->
+    <script src="js/remote-config.js"></script>
+    <script src="js/sponsor-schedule.js"></script>
+    <script src="js/sponsor-core.js"></script>
+    <script src="js/usage-stats-core.js"></script>
+    <script src="js/shared/hot-update.js"></script>
+    <script src="js/image-utils.js" defer></script>
+    <script src="vendor/localforage.min.js"></script>
+    <script src="js/dev-console.js" defer></script>
+    <script src="js/theme-toggle.js"></script>
+    <script src="js/sync-adapter.js" defer></script>
+    <script src="js/shared/sync/index.js" defer></script>
+    <script src="js/search.js" defer></script>
+    <script src="vendor/jszip.min.js" defer></script>
+
+    <!-- 语言包管理（必须在 bible-renderer.js 之前加载）-->
+    <script src="js/lang-pack.js"></script>
+
+    <!-- 国际化（必须在 bible-renderer.js 之前加载）-->
+    <script src="js/i18n.js"></script>
+
+    <!-- SPA 核心 -->
+    <script src="js/ref-detector.js"></script>
+    <script src="js/router.js"></script>
+    <script src="js/swipe-slider.js" defer></script>
+    <script src="js/bible-renderer.js"></script>
+    <script src="js/shared/tts/tts-core.js" defer></script>
+    <script src="js/speech.js" defer></script>
+    <script src="js/scripture-popup.js" defer></script>
+    <script src="js/bible-dict.js" defer></script>
+    <script src="js/strongs-dict.js" defer></script>
+    <script src="js/parsing-view.js" defer></script>
+    <script src="js/highlight.js"></script>
+    <script src="js/nav-stack.js" defer></script>
+
+    <!-- 并发竞速工具 -->
+    <script src="js/race-fastest.js" defer></script>
+
+    <!-- 读经计划 -->
+    <script src="js/reading-plan.js" defer></script>
+
+    <!-- APK 更新（仅在 APP / PWA 中加载） -->
+    <script>(function(){
+        var isCapacitor=window.Capacitor!==undefined;
+        var isCapacitorScheme=window.location.protocol==='capacitor:'||window.location.hostname==='localhost';
+        var isPwaStandalone=!!(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)||!!navigator.standalone;
+        if(isCapacitor||isCapacitorScheme||isPwaStandalone){
+            var s=document.createElement('script');s.src='js/app-update.js';document.head.appendChild(s);
+        }
+    })();</script>
+
+    <script>
+    // ── 全局根路径 ────────────────────────────────────────────────────────
+    window.CX_ROOT = './';
+    window.CX = window.CX || {};
+    // CX_APP_VERSION_INJECT 占位符被 main.py 替换为 window.CX_APP_VERSION = 'x.y.z';
+    // 未注入时默认 undefined，pwaCache 会降级到 fetchRemoteVersion
+
+    // ── 核心资源 URL 列表（用于 PWA 缓存校验）────────────────────────────
+    window.__cxCoreUrls = [
+        './','./manifest.json','./sw.js',
+        './version.json','./app_config.json',
+        './css/bible-theme.css',
+        './js/i18n.js','./js/lang-pack.js','./js/app-update.js','./js/remote-config.js',
+        './js/usage-stats-core.js',
+        './js/shared/hot-update.js',
+        './js/sync-adapter.js','./js/shared/sync/index.js','./js/shared/sync/records.js','./js/shared/sync/dav.js',
+        './js/shared/sync/lan-sync-panel.js','./js/shared/sync/lan-sync-webrtc.js','./js/shared/sync/lan-sync-webrtc-ui.js',
+        './js/shared/sync/qrcode.min.js','./js/shared/sync/lz-string.min.js','./js/shared/sync/jsqr.min.js',
+        './js/shared/sync/css-lan-sync.css','./js/shared/sync/sync.css',
+        './js/ref-detector.js','./js/router.js','./js/bible-renderer.js',
+        './js/dev-console.js','./js/theme-toggle.js','./js/search.js','./js/shared/tts/tts-core.js','./js/speech.js',
+        './js/scripture-popup.js','./js/image-utils.js',
+        './js/nav-stack.js','./js/race-fastest.js','./js/reading-plan.js','./js/swipe-slider.js',
+        './js/bible-dict.js','./js/highlight.js',
+        './js/strongs-dict.js','./js/parsing-view.js',
+        './vendor/localforage.min.js','./vendor/jszip.min.js',
+        './icons/icon-192.png','./icons/icon-512.png',
+        './data/bible-books.json','./data/bible-versions.json','./data/book-names-i18n.json',
+        './data/reading-plans.json','./data/strongs-dict.json','./data/bible-topics.json','./data/bible-intro.json','./data/bible-outlines.json'
+    ];
+
+    // ── 环境检测 ──────────────────────────────────────────────────────────
+    var CX_ENV = (function(){
+        return {
+            isAndroid:/Android/i.test(navigator.userAgent),
+            isIOS:/iPad|iPhone|iPod/.test(navigator.userAgent)&&!window.MSStream,
+            isCapacitor:window.Capacitor!==undefined,
+            isCapacitorScheme:window.location.protocol==='capacitor:'||window.location.hostname==='localhost',
+            isStandalone:window.CX.isStandalonePWA(),
+            get isInApp(){return this.isStandalone;},
+            get isCapacitorApp(){return this.isCapacitor||this.isCapacitorScheme;}
+        };
+    })();
+
+    // ── 启动网络请求门控 ──────────────────────────────────────────────────
+    // 关闭「自动检查更新」时，应用启动不发起任何网络请求（首次安装除外）
+    // 手动触发更新时设 BK._manualCheckActive = true 临时放行
+    window.BK = window.BK || {};
+    BK._forceNetwork = false;
+    BK._manualCheckActive = false;
+    BK.shouldAllowNetworkRequest = function(reason) {
+        if (BK._forceNetwork) return true;
+        if (BK._manualCheckActive) return true;
+        try {
+            if (window.CXHotUpdate && typeof window.CXHotUpdate.getAutoCheckSetting === 'function') {
+                if (window.CXHotUpdate.getAutoCheckSetting()) return true;
+            } else if (localStorage.getItem('cx_auto_check_update') === '1') {
+                return true;
+            }
+        } catch(e) {}
+        if (reason === 'first-install') {
+            var hasPwa = false, hasApk = false;
+            try { hasPwa = !!localStorage.getItem('cx_pwa_version'); } catch(e) {}
+            try { hasApk = !!localStorage.getItem('cx_apk_version'); } catch(e) {}
+            if (!hasPwa && !hasApk) return true;
+        }
+        return false;
+    };
+
+
+    window._cxShowApp = function(skipRedispatch) {
+        var a = document.getElementById('app');
+        if (a) {
+            // ── 诊断日志：记录谁调用了 _cxShowApp 以及 #app 当前状态 ──
+            var _callstack = new Error().stack;
+            console.log('[_cxShowApp] called, skipRedispatch=' + !!skipRedispatch
+                + ' display="' + a.style.display + '" opacity="' + a.style.opacity + '"'
+                + ' innerHTML.length=' + (a.innerHTML||'').length
+                + ' caller=' + (_callstack.split('\n')[2]||'').trim());
+            a.style.display = '';
+            // 防御性检查：如果 #app 可见但 innerHTML 为空，重新 dispatch 当前路由
+            // 仅在非渲染流程中触发（bfcache恢复、冷启动补救等场景）
+            // skipRedispatch=true 时跳过（由 renderBibleView 内部调用，内容即将写入）
+            if (!skipRedispatch && (!a.innerHTML || !a.innerHTML.trim())) {
+                console.warn('[_cxShowApp] #app innerHTML 为空，触发重新 dispatch');
+                if (window.CXRouter && window.CXRouter.redispatch) {
+                    try { window.CXRouter.redispatch(); } catch(e) { console.error('[_cxShowApp] redispatch 失败', e); }
+                }
+            }
+        }
+    };
+
+    // ── Capacitor 版本获取 ────────────────────────────────────────────────
+    (function(){
+        var isCapacitor=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.App;
+        if(isCapacitor){
+            window.Capacitor.Plugins.App.getInfo().then(function(info){
+                if(info.version)localStorage.setItem('cx_apk_version',info.version);
+            }).catch(function(){});
+        }
+    })();
+
+    // ── 圣经应用初始化 ──────────────────────────────────────────────────
+    (function(){
+        // CXBible 初始化由 bible-renderer.js 自动完成（非 defer，已就绪）
+        if (window.CXBible) {
+            window.CXBible.init();
+        }
+        // CXReadingPlan 以 defer 加载，此处可能尚未就绪；
+        // 用 DOMContentLoaded 兜底（defer 脚本在 DOMContentLoaded 前执行）
+        if (window.CXReadingPlan) {
+            window.CXReadingPlan.init();
+        } else {
+            document.addEventListener('DOMContentLoaded', function() {
+                if (window.CXReadingPlan) window.CXReadingPlan.init();
+            });
+        }
+        // 设置 refreshHomeGrid 为空操作（兼容旧代码调用）
+        window.refreshHomeGrid = function() {};
+    })();
+
+
+    // ── 页面记忆：保存 ────────────────────────────────────────────────────
+    (function(){
+        function savePage(){
+            try{var href=window.location.href;localStorage.setItem('cx_last_page',href);localStorage.setItem('cx_last_page_time',Date.now());}catch(e){}
+        }
+        // 暴露给 Router.dispatch / 滑动翻页回调，使其在每次路由/翻页后即时持久化当前页，
+        // 不依赖不可靠的 beforeunload/pagehide（移动端常不触发），冷启动恢复更准。
+        window.CXSavePage = savePage;
+        // beforeunload 在部分 Android WebView 不可靠；pagehide 在页面即将卸载/隐藏时更稳，
+        // visibilitychange 覆盖切后台场景，hashchange 覆盖普通路由跳转。四者互补。
+        window.addEventListener('beforeunload',savePage);
+        window.addEventListener('pagehide',savePage);
+        document.addEventListener('visibilitychange',function(){if(document.hidden)savePage();});
+        window.addEventListener('hashchange',savePage);
+    })();
+
+    // ── 页面记忆：恢复（APP / PWA 内） ──────────────────────────────────
+    (function(){
+        try{
+            var isApp=CX_ENV.isInApp||CX_ENV.isCapacitorApp;
+            if(!isApp){ console.log('[页面记忆] 非 App/PWA，跳过恢复'); return; }
+            var hasRestored=sessionStorage.getItem('cx_has_restored');
+            // 如果当前 hash 已有非主页路由，不再额外跳转
+            var curHash=window.location.hash;
+            var curHashIsMain=!curHash||curHash==='#'||curHash==='#/';
+            console.log('[页面记忆] isApp=true hasRestored=' + hasRestored + ' curHash="' + curHash + '" curHashIsMain=' + curHashIsMain);
+            if(hasRestored||!curHashIsMain){
+                sessionStorage.setItem('cx_has_restored','true');
+                console.log('[页面记忆] 已恢复或当前非主页');
+                return;
+            }
+            var lastPage=localStorage.getItem('cx_last_page');
+            var lastPageTime=localStorage.getItem('cx_last_page_time');
+            console.log('[页面记忆] lastPage=' + lastPage);
+            if(lastPage&&lastPageTime){
+                var parsedTime=parseInt(lastPageTime);
+                if(isNaN(parsedTime))parsedTime=0;
+                var timeDiff=Date.now()-parsedTime;
+                if(timeDiff<7*24*60*60*1000){
+                    var lastHash='';
+                    try{lastHash=new URL(lastPage).hash;}catch(e){}
+                    var lastPageIsMain=!lastHash||lastHash==='#'||lastHash==='#/';
+                    var lastPageIsBible=lastHash.indexOf('#/bible/')===0;
+                    var lastPageIsPlan=lastHash.indexOf('#/reading-plan/')===0;
+                    console.log('[页面记忆] lastHash="' + lastHash + '" lastPageIsMain=' + lastPageIsMain + ' lastPageIsBible=' + lastPageIsBible + ' lastPageIsPlan=' + lastPageIsPlan + ' timeDiff=' + timeDiff);
+                    // 仅精确还原经文页；读经计划等子页面一律交给 router 回到最近阅读的经文，
+                    // 避免在计划页退出后冷启动直接落回计划页。
+                    if(!lastPageIsMain && lastPageIsBible){
+                        sessionStorage.setItem('cx_has_restored','true');
+                        console.log('[页面记忆] 恢复至经文页 lastHash="' + lastHash + '"');
+                        // 用 replaceState 改写 hash 而不触发 hashchange，避免冷启动时
+                        // Router.start() 的首次 dispatch 与本次赋值引发的第二次 dispatch 重复渲染。
+                        // （replaceState 在所有现代 WebView 均支持；失败时回退到 location.hash）
+                        try { window.history.replaceState(null, '', lastHash); }
+                        catch(e) { window.location.hash = lastHash; }
+                        return;
+                    }
+                }
+            }
+            sessionStorage.setItem('cx_has_restored','true');
+            console.log('[页面记忆] 无历史页或已在主页，由 router 处理默认导航');
+        }catch(e){console.error('[页面记忆]',e);}
+    })();
+
+    document.addEventListener('DOMContentLoaded',function(){
+        if(CX_ENV.isInApp||CX_ENV.isCapacitorApp){
+            if(window.CXNavStack)window.CXNavStack.initHomePage();
+            else console.error('[NavStack] 返回键处理器加载失败');
+        }
+    });
+
+    document.addEventListener('DOMContentLoaded',function(){
+        var banner=document.getElementById('cxOfflineBanner');
+        if(banner){
+            var dismiss=banner.querySelector('.cx-banner-dismiss');
+            if(dismiss)dismiss.addEventListener('click',function(){banner.classList.remove('show');});
+        }
+    });
+
+    // ── PWA 缓存管理（数据缓存版本化，切换桶更新）─────────────────────────
+    // 每次更新写入独立暂存桶，完成后通过 cx-active 标记原子切换。
+    window.CX.pwaCache = (function(){
+        var LS_VERSION = 'cx_pwa_version';
+        var LS_BUCKET = 'cx_pwa_bucket';   // 记录当前数据桶名
+        var root = './';
+        var STAGING_CACHE_PREFIX = 'cx-data-stage-';
+        var activeCacheUrl = new URL('./.cx-active-cache', window.location.href).href;
+
+        function dataCacheName(ver){ return 'cx-data-' + ver; }
+
+        // 全量缓存文件列表（核心资源 + 66 卷经文 + 词典/parsing）
+        function buildUrlList(){
+            var base = window.__cxCoreUrls ? window.__cxCoreUrls.slice() : [];
+            var i;
+            var isNativeApp = !!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
+            // 66 卷经文
+            for (i = 1; i <= 66; i++) {
+                base.push('./data/bible/' + String(i).padStart(2, '0') + '.json');
+            }
+            // 66 卷 parsing（APK 不内置 parsing，跳过以免整批失败计数；运行时按需远程拉取）
+            if (!isNativeApp) {
+                for (i = 1; i <= 66; i++) {
+                    base.push('./data/parsing/' + String(i).padStart(2, '0') + '.json');
+                }
+            }
+            return base.filter(function(u,i,a){ return a.indexOf(u)===i; });
+        }
+
+        // 缓存全部 URL 到指定桶，返回 Promise<{ok,total,failed}>
+        function cacheAllInto(cacheName, onProgress) {
+            if(!('caches' in window)) return Promise.reject(new Error('Cache API 不可用'));
+            var urls = buildUrlList();
+            var total = urls.length, done = 0, failed = 0;
+            return caches.open(cacheName).then(function(cache){
+                return Promise.allSettled(urls.map(function(url){
+                    return fetch(url, {cache:'no-cache'}).then(function(r){
+                        if(!r || r.status !== 200) throw new Error('HTTP ' + (r && r.status));
+                        var type = r.headers.get('content-type') || '';
+                        if(url !== './' && /text\/html/i.test(type)) throw new Error('资源返回了 HTML');
+                        return cache.put(url, r);
+                    }).catch(function(err){
+                        failed++;
+                        console.error('[PWA 缓存] ' + url + ' 缓存失败', err);
+                    }).then(function(){
+                        done++;
+                        if(onProgress) onProgress(done/total, done, total);
+                    });
+                }));
+            }).then(function(results){
+                var rejected = results.find(function(result){ return result.status === 'rejected'; });
+                if(rejected) throw rejected.reason;
+                return {ok: done - failed, total: total, failed: failed};
+            });
+        }
+
+        // 删除所有旧版数据桶（保留 currentBucket）
+        function deleteOldBuckets(currentBucket){
+            if(!('caches' in window)) return Promise.resolve();
+            return caches.keys().then(function(keys){
+                return Promise.all(
+                    keys.filter(function(k){
+                        return k.indexOf('cx-data-') === 0 && k !== currentBucket;
+                    }).map(function(k){ return caches.delete(k); })
+                );
+            }).catch(function(){});
+        }
+
+        // 数据桶名称 → 版本号（cx-data-<ver> / cx-data-stage-<ver>-<ts>-<rand>）
+        function bucketVersion(k){
+            var s = String(k || '').slice('cx-data-'.length);
+            if(s.indexOf('stage-') === 0){
+                s = s.slice(6);
+                var cut = s.indexOf('-');
+                if(cut !== -1) s = s.slice(0, cut);
+            }
+            return s.replace(/^v/, '');
+        }
+
+        // 启动自愈：清理历史遗留的旧版数据桶（cx-data-* 孤儿桶）
+        // 为什么必须清：install 成功后原先只删 LS_BUCKET 记录的上一版桶，异常中断
+        //（写标记后未删旧桶）/本地存储被清过等会留下更早创建的孤儿桶；SW 查缓存时
+        // 若当前桶未命中会回退到其它桶（旧版按创建顺序，孤儿桶更早会优先命中并一直
+        // 遮蔽新版本资源，表现为「升级成功、检查更新显示已是最新，界面还是老样子」）。
+        // 保护规则：不删 LS_BUCKET / 本地版本对应的当前桶与 cx-active 标记指向的活跃桶；
+        // 不删版本号高于本地版本的桶（可能是另一标签页正在写入的更新桶）；
+        // staging 暂存桶只删 24 小时前的残留，避免误删正在进行的安装。
+        function sweepStaleBuckets(){
+            if(!('caches' in window)) return Promise.resolve();
+            var local = getLocalVersion();
+            var cur = null;
+            try { cur = localStorage.getItem(LS_BUCKET) || null; } catch(e) {}
+            var curFromVer = local ? dataCacheName(local) : null;
+            if(!cur && !curFromVer) return Promise.resolve();
+            var localClean = (local || '').replace(/^v/, '');
+            return caches.open('cx-active').then(function(marker){
+                return marker.match(activeCacheUrl).then(function(r){ return r ? r.text() : ''; }, function(){ return ''; });
+            }).catch(function(){ return ''; }).then(function(activeName){
+                return caches.keys().then(function(keys){
+                    return Promise.all(keys.filter(function(k){
+                        if(k.indexOf('cx-data-') !== 0) return false;
+                        if(k === cur || k === curFromVer || k === activeName) return false;
+                        var v = bucketVersion(k);
+                        if(localClean && /^\d+(\.\d+)*$/.test(v) && _compareVer(v, localClean) > 0) return false;
+                        if(k.indexOf(STAGING_CACHE_PREFIX) === 0){
+                            // 暂存桶只清 24h 前残留（无法解析时间戳时保留，避免误删在途安装）
+                            var m = /-(\d{10,})-[^-]+$/.exec(k);
+                            var ts = m ? parseInt(m[1], 10) : 0;
+                            if(!ts || (Date.now() - ts) < 24 * 3600 * 1000) return false;
+                        }
+                        return true;
+                    }).map(function(k){ return caches.delete(k).catch(function(){}); }));
+                });
+            }).catch(function(){});
+        }
+
+        // 读/写本地版本
+        function getLocalVersion(){ try{return localStorage.getItem(LS_VERSION)||'';}catch(e){return '';} }
+        function setLocalVersion(v){ try{localStorage.setItem(LS_VERSION,v);}catch(e){} }
+
+        // 检查远端版本（fetch version.json）
+        function fetchRemoteVersion(){
+            return fetch(root + 'version.json?t=' + Date.now(), {cache: 'no-store'})
+                .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+                .then(function(d){ return d ? (d.version||d.apk_version||'') : ''; })
+                .catch(function(){ return ''; });
+        }
+
+        // 对外：全量安装/重缓存（带进度回调）
+        // mode: 保留参数位以兼容调用签名（当前固定传 'install'，函数体不区分模式）
+        // version: 可选，调用方可传入远端版本号（如 '1.0.0'）
+        // onProgress(ratio, done, total)
+        // 返回 Promise<{ok,total,failed}>
+        // 版本号优先级：参数 version > 构建注入 CX_APP_VERSION > fetchRemoteVersion > 本地版本 > '0.0.0'
+        // 全量成功后才切换标记；中途断网/失败则旧桶完好不动。
+        function install(mode, onProgress, version) {
+            // 1. 确定版本号
+            var verP;
+            if (version) {
+                verP = Promise.resolve(version);
+            } else if (window.CX_APP_VERSION) {
+                verP = Promise.resolve(window.CX_APP_VERSION);
+            } else {
+                verP = fetchRemoteVersion().then(function(remoteVer){
+                    return remoteVer || getLocalVersion() || '0.0.0';
+                });
+            }
+            return verP.then(function(ver){
+                var newBucket = 'cx-data-stage-' + ver + '-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+                var oldBucket = localStorage.getItem(LS_BUCKET);
+                var oldVersion = localStorage.getItem(LS_VERSION);
+
+                function restoreLocalState(){
+                    try {
+                        if(oldBucket === null) localStorage.removeItem(LS_BUCKET);
+                        else localStorage.setItem(LS_BUCKET, oldBucket);
+                        if(oldVersion === null) localStorage.removeItem(LS_VERSION);
+                        else localStorage.setItem(LS_VERSION, oldVersion);
+                    } catch(err) {
+                        console.error('[PWA 缓存] 恢复版本信息失败', err);
+                    }
+                }
+
+                return cacheAllInto(newBucket, onProgress).catch(function(err){
+                    return caches.delete(newBucket).then(function(){ throw err; }, function(cleanupErr){
+                        console.error('[PWA 缓存] 清理暂存桶失败', cleanupErr);
+                        throw err;
+                    });
+                }).then(function(res){
+                    if(res.failed > 0) {
+                        // 有失败：删新桶，保留旧桶
+                        return caches.delete(newBucket).then(function(){ return res; });
+                    }
+                    return caches.open('cx-active').then(function(cache){
+                        try {
+                            localStorage.setItem(LS_BUCKET, newBucket);
+                            localStorage.setItem(LS_VERSION, ver);
+                        } catch(err) {
+                            restoreLocalState();
+                            throw err;
+                        }
+                        return cache.put(activeCacheUrl, new Response(newBucket)).catch(function(err){
+                            restoreLocalState();
+                            throw err;
+                        });
+                    }).catch(function(err){
+                        return caches.delete(newBucket).then(function(){ throw err; }, function(cleanupErr){
+                            console.error('[PWA 缓存] 清理暂存桶失败', cleanupErr);
+                            throw err;
+                        });
+                    }).then(function(){
+                        // 清理所有其它数据桶（不只删 LS_BUCKET 记录的上一版：异常中断/
+                        // 本地存储被清过后可能残留更早的孤儿桶，孤儿桶创建更早会在 SW
+                        // 回退查找中优先命中并遮蔽新版本资源）
+                        return deleteOldBuckets(newBucket).then(function(){ return res; });
+                    });
+                });
+            });
+        }
+
+        // 对外：启动时检查（PWA standalone 环境）
+        // 首次安装自动弹进度框；有新版本时像 APK 一样只弹 toast，由用户自主选择是否更新
+        // 受"自动检查更新"开关控制：关闭时不在启动时发起网络请求（首次安装除外）
+        function checkOnStartup(){
+            // v3 统一热更由 CXHotUpdate 管理，旧全量启动检查不再使用
+            return;
+            var isPwa = CX_ENV.isStandalone && !CX_ENV.isCapacitorApp && ('caches' in window);
+            if(!isPwa) return;
+            // 启动自愈：先清掉遗留的旧版数据桶孤儿，避免旧桶持续遮蔽当前版本资源
+            sweepStaleBuckets();
+            // bible 特有：网络门控
+            if(!BK.shouldAllowNetworkRequest('first-install')){
+                console.log('[启动] 自动检查更新已关闭，跳过 PWA version.json 检查');
+                // 网络失败时，首次安装用构建注入版本兜底
+                if(window.CX_APP_VERSION && !getLocalVersion()) {
+                    showMandatoryInstallDialog(window.CX_APP_VERSION);
+                }
+                return;
+            }
+            var local = getLocalVersion();
+
+            fetchRemoteVersion().then(function(remote){
+                if(!remote) {
+                    // 网络失败时，首次安装用构建注入版本兜底
+                    if(window.CX_APP_VERSION && !getLocalVersion()) {
+                        showMandatoryInstallDialog(window.CX_APP_VERSION);
+                    }
+                    return;
+                }
+                var isFirst = !local;
+                var cmpResult = local ? _compareVer(remote, local) : 1;
+                if(cmpResult <= 0) return; // 已是最新，静默
+
+                if(isFirst){
+                    // 首次安装：自动弹进度框（首次使用必须缓存才能离线）
+                    showMandatoryInstallDialog(remote);
+                } else {
+                    // 版本更新：像 APK 一样，只弹 toast，由用户选择是否更新
+                    setTimeout(function(){
+                        if(window.AppUpdate && window.AppUpdate.silentCheckUpdate){
+                            try{ sessionStorage.removeItem('cx_update_toast_shown'); }catch(e){}
+                            window.AppUpdate.silentCheckUpdate();
+                        }
+                    }, 500);
+                }
+            }).catch(function(){});
+        }
+
+        function _compareVer(a, b){
+            var p1=a.replace('v','').split('.').map(Number);
+            var p2=b.replace('v','').split('.').map(Number);
+            for(var i=0;i<Math.max(p1.length,p2.length);i++){
+                var d=(p1[i]||0)-(p2[i]||0);
+                if(d!==0) return d>0?1:-1;
+            }
+            return 0;
+        }
+
+        return {
+            install: install,
+            checkOnStartup: checkOnStartup,
+            getLocalVersion: getLocalVersion,
+            setLocalVersion: setLocalVersion,
+            fetchRemoteVersion: fetchRemoteVersion,
+            deleteOldBuckets: deleteOldBuckets,
+            sweepStaleBuckets: sweepStaleBuckets,
+            dataCacheName: dataCacheName,
+            buildUrlList: buildUrlList
+        };
+    })();
+
+    // 启动自愈：清理历史遗留的旧版数据桶（延迟执行，避免与启动渲染争资源）
+    // checkOnStartup 内也会清一次，幂等；这里覆盖 APK / 非 standalone 场景
+    setTimeout(function(){
+        try { if (window.CX && window.CX.pwaCache && window.CX.pwaCache.sweepStaleBuckets) window.CX.pwaCache.sweepStaleBuckets(); } catch(e) {}
+    }, 1200);
+
+    function showMandatoryInstallDialog(targetVersion){
+        if(document.getElementById('cxInstallMask'))return;
+        var mask=document.createElement('div');mask.id='cxInstallMask';mask.className='cx-install-mask';
+        mask.innerHTML='<div class="cx-install-box"><div class="cx-install-icon">📦</div><div class="cx-install-title">首次安装缓存</div><div class="cx-install-sub">首次使用会缓存核心资源，请保持网络连接...</div><div class="cx-install-progress"><div class="cx-install-progress-bar" id="cxInstallProgressBar"></div></div><div class="cx-install-status" id="cxInstallStatus">正在准备...</div><button class="cx-install-retry" id="cxInstallRetry">重试</button></div>';
+        mask.addEventListener('click',function(e){e.stopPropagation();});
+        document.body.appendChild(mask);
+        var statusEl=document.getElementById('cxInstallStatus');
+        var progressBar=document.getElementById('cxInstallProgressBar');
+        var retryBtn=document.getElementById('cxInstallRetry');
+        function doInstall(){
+            if(retryBtn)retryBtn.style.display='none';
+            if(progressBar)progressBar.style.width='0%';
+            if(statusEl)statusEl.textContent='开始缓存资源...';
+            window.CX.pwaCache.install('install', function(ratio, done, total){
+                var pct = Math.round(ratio*100);
+                if(progressBar)progressBar.style.width=Math.min(pct,100)+'%';
+                if(statusEl)statusEl.textContent='正在缓存 '+done+'/'+total+'...';
+            }, targetVersion).then(function(res){
+                if(progressBar)progressBar.style.width='100%';
+                if(statusEl)statusEl.textContent='✅ 缓存完成（'+res.ok+'/'+res.total+'）'+(res.failed?' ⚠ '+res.failed+'个失败':'');
+                // 只有全量成功才写版本号，部分失败时保留旧版本号以便下次重试
+                if(res.failed===0){
+                    try{localStorage.setItem('cx_pwa_version',targetVersion);}catch(e){}
+                    setTimeout(function(){window.location.reload();},1200);
+                } else {
+                    // 有失败：显示重试按钮，不写版本号
+                    if(statusEl)statusEl.textContent='⚠ 缓存不完整（'+res.ok+'/'+res.total+'成功，'+res.failed+'个失败），请重试';
+                    if(retryBtn)retryBtn.style.display='block';
+                }
+            }).catch(function(err){
+                if(statusEl)statusEl.textContent='⚠ 出错：'+(err&&err.message||'未知')+'，请重试';
+                if(retryBtn)retryBtn.style.display='block';
+            });
+        }
+        if(retryBtn)retryBtn.addEventListener('click',doInstall);
+        // 首次安装：立即执行
+        doInstall();
+    }
+
+    function checkPwaStartupCache(){
+        if(!CX_ENV.isStandalone||CX_ENV.isCapacitorApp||!('caches' in window))return;
+        // 委托给 pwaCache.checkOnStartup（内置网络门控 + CX_APP_VERSION 兜底）
+        window.CX.pwaCache.checkOnStartup();
+    }
+
+    // PWA 更新就绪通知（SW 更新或版本号变化时调用）
+    // 使用 toast 横幅提示而非直接弹出更新对话框
+    function _showPwaUpdateReady(){
+        try{sessionStorage.removeItem('cx_update_toast_shown');}catch(e){}
+        if(window.AppUpdate&&window.AppUpdate.silentCheckUpdate){
+            window.AppUpdate.silentCheckUpdate();
+        } else {
+            window.__cxPwaUpdateReady=true;
+        }
+    }
+
+    // 注册 Service Worker（非 Capacitor 原生环境）
+    if('serviceWorker' in navigator){
+        var _isNativeApp=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
+        if(!_isNativeApp){
+        navigator.serviceWorker.register('./sw.js').then(function(reg){
+            // 主动检查 SW 更新受统一自动检查开关控制；关闭时跳过 reg.update()
+            var _swAuto = false;
+            try {
+                if (window.CXHotUpdate && typeof window.CXHotUpdate.getAutoCheckSetting === 'function') {
+                    _swAuto = !!window.CXHotUpdate.getAutoCheckSetting();
+                } else {
+                    _swAuto = localStorage.getItem('cx_auto_check_update') === '1';
+                }
+            } catch(e) {}
+            if (_swAuto) reg.update().catch(function(){});
+            // 监听新 SW 安装事件，追踪 waiting 状态供 app-update.js 更新流程使用
+            reg.addEventListener('updatefound', function() {
+                var newWorker = reg.installing;
+                if (!newWorker) return;
+                newWorker.addEventListener('statechange', function() {
+                    if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                        // 新 SW 已安装完毕且进入 waiting（有旧 SW 在控制页面）
+                        window.__cxSwWaiting = newWorker;
+                        console.log('[SW] 新版 SW 已就绪，等待 SKIP_WAITING 激活');
+                    } else if (newWorker.state === 'activated') {
+                        // 新 SW 已直接激活（首次安装场景，无旧 SW）
+                        window.__cxSwWaiting = null;
+                    }
+                });
+            });
+            // 页面加载时检查是否已有 waiting SW（浏览器可能在中途缓存了新 SW）
+            if (reg.waiting) {
+                window.__cxSwWaiting = reg.waiting;
+                console.log('[SW] 发现等待中的新版 SW');
+            }
+            return navigator.serviceWorker.ready;
+        }).then(function(){checkPwaStartupCache();}).catch(function(e){console.error('[SW]',e);});
+        // controllerchange：新 SW 激活后触发页面重载
+        // 仅在用户主动触发更新流程（__cxUpdateInProgress）时自动 reload，
+        // 避免意外刷新打断用户操作。
+        navigator.serviceWorker.addEventListener('controllerchange', function() {
+            if (window.CXHotUpdate) return; // v3 统一热更负责下载完成后的刷新，避免新 SW 接管时自动 reload 闪屏
+            if (window.__cxUpdateInProgress) {
+                window.__cxUpdateInProgress = false;
+                window.__cxSwRefreshing = true;
+                console.log('[SW] 新版 SW 已激活，正在重载页面');
+                window.location.replace(window.CX_ROOT || './');
+            }
+        });
+        } // end else (non-native)
+    }
+
+    // 主页 PWA/清理功能委托（供 theme-toggle.js 调用）
+    window.CX.clearData=function(){
+        if(window.CX&&window.CX.showClearDialog){window.CX.showClearDialog(function(sel){clearAllCachesAndMemory({clearNotesOnly:sel==='notes'});});}
+    };
+
+    function clearAllCachesAndMemory(opts){
+        opts=opts||{};
+        var goHome=function(){
+            try{window.history.replaceState(null,'',window.location.pathname);}catch(e){}
+            window.location.reload();
+        };
+        if(opts.clearNotesOnly){
+            try{localStorage.removeItem('cx_highlights');}catch(e){}
+            try{localStorage.removeItem('cx_highlights_bak');}catch(e){}
+            var lf=(typeof localforage!=='undefined')?localforage.createInstance({name:'cx',storeName:'highlights'}):null;
+            (lf?lf.clear():Promise.resolve()).then(goHome).catch(goHome);
+            return;
+        }
+        var steps=[];
+        steps.push(new Promise(function(resolve){try{var keys=[];for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.startsWith('cx_')&&k!=='cx_first_use')keys.push(k);else if(k&&k.startsWith('cx-'))keys.push(k);if(k==='fontSize'||k==='globalFontSize'||k==='readingTheme'||k==='speechRate')keys.push(k);}keys.forEach(function(k){localStorage.removeItem(k);});resolve();}catch(e){resolve();}}));
+        steps.push(new Promise(function(resolve){try{sessionStorage.clear();resolve();}catch(e){resolve();}}));
+        if('serviceWorker' in navigator)steps.push(navigator.serviceWorker.getRegistrations().then(function(regs){return Promise.all(regs.map(function(r){return r.unregister();}));}).catch(function(){}));
+        if('caches' in window)steps.push(caches.keys().then(function(keys){return Promise.all(keys.map(function(k){return caches.delete(k);}));}).catch(function(){}));
+        if('indexedDB' in window)steps.push(new Promise(function(resolve){try{var dbs=['cx-cache','workbox-expiration','localforage'];Promise.all(dbs.map(function(n){return new Promise(function(r){var req=indexedDB.deleteDatabase(n);req.onsuccess=req.onerror=req.onblocked=r;});})).then(resolve);}catch(e){resolve();}}));
+        if(typeof localforage!=='undefined')steps.push(localforage.clear().catch(function(){}));
+        Promise.all(steps).then(goHome);
+    }
+    </script>
+
+    <!-- ── 启动 SPA 路由器 ────────────────────────────────────────────── -->
+    <script>
+    (function(){
+        // 始终在 DOMContentLoaded 后启动路由，确保所有 defer 脚本（reading-plan.js 等）已就绪。
+        document.addEventListener('DOMContentLoaded',function(){
+            if(window.CXBible&&window.CXBible.ensureHistory)window.CXBible.ensureHistory();
+            console.log('[Router] starting (DOMContentLoaded) — latestHistory=' + JSON.stringify(
+                (window.CXBible&&window.CXBible.getLatestHistory)?window.CXBible.getLatestHistory():null
+            ));
+            if(window.CXRouter)window.CXRouter.start();
+        });
+    })();
+    </script>
+    <!-- 匿名使用统计：仅当构建/远程配置开启时上报；本地开发自动跳过 -->
+    <script>
+    (function(){
+        function startUsageStats(){
+            if(!window.CXUsage||typeof window.CXUsage.start!=='function')return;
+            try{
+                window.CXUsage.start({
+                    app:'bible',
+                    servers:window.CX_SERVERS,
+                    version:window.CX_APP_VERSION||'',
+                    root:window.CX_ROOT||'./'
+                });
+            }catch(e){}
+        }
+        if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',startUsageStats);
+        else startUsageStats();
+    })();
+    </script>
+    <!-- 阅读进度条 JS -->
+    <script>
+    (function(){
+        var prog=document.getElementById('cxReadingProgress');
+        if(prog){
+            function updProg(){var s=window.scrollY||0;var d=document.documentElement.scrollHeight-window.innerHeight;prog.style.width=(d>0?Math.min(100,s/d*100):0)+'%';}
+            window.addEventListener('scroll',updProg,{passive:true});
+            window.addEventListener('hashchange',function(){prog.style.width='0%';});
+        }
+    })();
+    </script>
+
+    <!-- 朗读控制弹窗（默认隐藏，点击🔊按钮显示） -->
+    <div class="speech-dialog-mask" id="speechDialogMask"></div>
+    <div class="speech-dialog" id="speechDialog">
+      <div class="sd-header">
+        <span class="sd-title">🔊 朗读控制</span>
+        <button class="sd-close" id="speechDialogClose" title="关闭" aria-label="关闭">&times;</button>
+      </div>
+      <div class="sd-controls">
+        <button class="sd-play-pause" id="playPauseBtn" title="播放/暂停" aria-label="播放">
+          <span class="play-icon">▶</span>
+          <span class="pause-icon" style="display:none;">⏸</span>
+        </button>
+        <button class="sd-loop" id="loopBtn" title="只播放当前页面" aria-label="只播放当前页面">①</button>
+        <div class="sd-progress">
+          <input type="range" id="progressBar" class="sd-range" min="0" max="100" value="0" step="0.1">
+          <span class="sd-time" id="speechTime">00:00 / 00:00</span>
+        </div>
+      </div>
+      <div class="sd-footer">
+        <select id="rateSelect" class="sd-rate" title="语速">
+          <option value="0.5">0.5x</option>
+          <option value="0.75">0.75x</option>
+          <option value="1" selected>1x</option>
+          <option value="1.25">1.25x</option>
+          <option value="1.5">1.5x</option>
+          <option value="2">2x</option>
+        </select>
+        <span class="sd-hint">点击播放开始朗读当前页面</span>
+      </div>
+    </div>
+
+    <!-- 底部工具栏 -->
+    <div id="bottomToolbar" class="bottom-toolbar">
+      <button class="toolbar-btn" onclick="window.CXBible&&CXBible.showBookDrawer?CXBible.showBookDrawer():(window.CXRouter&&CXRouter.navigate(''))" title="书卷导航"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></button>
+      <button class="toolbar-btn" onclick="window.CXSpeech&&CXSpeech.toggle()" title="朗读"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg></button>
+      <button class="toolbar-btn" onclick="window.toggleThemePanel&&window.toggleThemePanel()" title="外观"><span style="font-weight:bold;line-height:1">Aa</span></button>
+      <button id="readingPlanToolbarBtn" class="toolbar-btn" onclick="document.body.classList.contains('cx-reading-plan-page')?(window._cxSubPageBack?window._cxSubPageBack():(window.CXRouter&amp;&amp;CXRouter.navigate('bible'))):(window.CXRouter&amp;&amp;CXRouter.navigate('reading-plan'))" title="读经计划" aria-label="读经计划"><svg class="toolbar-plan-icon" aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/></svg><svg class="toolbar-scripture-icon" aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6v14"/><path d="M12 6C9 3 5 3 3 4v14c2-1 6-1 9 2"/><path d="M12 6c3-3 7-3 9-2v14c-2-1-6-1-9 2"/></svg></button>
+      <button class="toolbar-btn" onclick="window.CX&&CX.showMore&&CX.showMore()" title="更多"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg></button>
+    </div>
+</body>
+</html>
